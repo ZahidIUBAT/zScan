@@ -58,50 +58,74 @@ app/src/main/java/com/zahid/scan/
   XiaomiScanner.kt     # best-effort HyperOS document-mode intent probing
 ```
 
+## Versioning
+
+`BUILD_VERSION.txt` in the repository root is the single source of truth: version name on line 1,
+version code on line 2. Gradle reads it on every build; CI can override it with
+`-PappVersionName` / `-PappVersionCode` (or the workflow-dispatch inputs). To cut a release, bump
+that file, commit, and push the matching `v*` tag.
+
 ## Build locally
 
 Requirements: JDK 17, Android SDK with platform 34 + build-tools 34.0.0.
 
 ```bash
 export ANDROID_HOME=$HOME/Android/Sdk
-./gradlew assembleDebug
-# APK -> app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug assembleRelease
+# APKs -> app/build/outputs/apk/{debug,release}/app-*.apk
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-## Publish to GitHub
+The release APK is signed with the bundled `signing/zscan-ci-keystore.p12` sideload key (password
+`zscanci`, alias `zscan`), the same key CI uses, so local and CI builds install as updates. This key
+is deliberately public and **must never be used to publish to an app store**. To use your own key,
+pass `-PzscanKeystoreFile=... -PzscanKeystorePassword=... -PzscanKeyAlias=... -PzscanKeyPassword=...`.
+
+## Build with GitHub Actions
+
+`.github/workflows/android.yml` mirrors the Hpic / zTube build workflows. Every push and pull
+request runs `tools/check_sources.py` (source layout, no-GMS/ML Kit rule, wrapper SHA-256),
+resolves the version, sets up JDK 17 + Gradle 8.7 + Android SDK 34, and builds
+`assembleDebug assembleRelease testDebugUnitTest`. APKs are verified with `aapt dump badging` and
+`apksigner verify`, renamed to `zScan-<version>-{debug,release}.apk`, and published as run
+artifacts together with `SHA256SUMS.txt`, a versioned source ZIP and a build log.
+
+Pushing a `v*` tag additionally runs the `release` job, which creates the GitHub Release and
+attaches both APKs, the checksums and the source archive:
 
 ```bash
-cd zScan
-git init -b main
-git add .
-git commit -m "zScan 0.1.0: CameraX + OpenCV document scanner with PDF export"
-git remote add origin git@github.com:<your-user>/zScan.git
-git push -u origin main
+# after bumping BUILD_VERSION.txt to 0.1.0
+git tag v0.1.0
+git push origin v0.1.0
 ```
 
-Pushing triggers `.github/workflows/android.yml` automatically; grab the APK from the run's **Artifacts** section. Tagging (`git tag v0.1.0 && git push --tags`) also attaches the APK to a GitHub Release.
+```bash
+# or trigger a build with a version override, no tag needed
+gh workflow run android.yml -R ZahidIUBAT/zScan -f version_name=0.1.0 -f version_code=1
+```
 
-### Optional release signing
+### Optional release signing override
 
-Create a keystore once:
+The bundled sideload key is enough for sideloading. If you want CI to sign with a private key
+instead, create a PKCS#12 keystore and add these **repository secrets** (Settings → Secrets and
+variables → Actions):
 
 ```bash
-keytool -genkeypair -v -keystore release.jks -alias zscan \
+keytool -genkeypair -v -keystore release.p12 -storetype PKCS12 -alias zscan \
   -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 release.jks > release.jks.b64   # macOS: base64 -i release.jks -o release.jks.b64
+base64 -w0 release.p12 > release.p12.b64   # macOS: base64 -i release.p12 -o release.p12.b64
 ```
-
-Then add these **repository secrets** (Settings → Secrets and variables → Actions):
 
 | Secret | Value |
 |---|---|
-| `KEYSTORE_BASE64` | contents of `release.jks.b64` |
-| `KEYSTORE_PASSWORD` | keystore password |
-| `KEY_ALIAS` | `zscan` |
-| `KEY_PASSWORD` | key password |
+| `ZSCAN_KEYSTORE_BASE64` | contents of `release.p12.b64` |
+| `ZSCAN_KEYSTORE_PASSWORD` | keystore password |
+| `ZSCAN_KEY_ALIAS` | `zscan` |
+| `ZSCAN_KEY_PASSWORD` | key password |
 
-Never commit `release.jks` — `.gitignore` already excludes it. Without these secrets the workflow still builds and uploads a **debug** APK.
+The older `KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` names still work
+as fallbacks. Never commit a private keystore — `.gitignore` excludes `*.jks` and `*.p12` by
+pattern except for the intentionally public CI key, which is tracked explicitly.
 
 ## Notes for the Chinese HyperOS ROM
 

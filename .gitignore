@@ -11,4 +11,8 @@ captures/
 *.aab
 *.keystore
 *.jks
+*.p12
 release.jks.b64
+# The sideload key used by CI is intentionally public so every build keeps the
+# same signature; private keystores stay ignored by the patterns above.
+!signing/zscan-ci-keystore.p12

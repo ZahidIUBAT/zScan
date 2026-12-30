@@ -16,17 +16,24 @@ must not be any.
 
 ## Current state
 
-- v1 is **implemented and compiled successfully** (`BUILD SUCCESSFUL`). A debug APK built from this
-  exact source is in `build-output/zScan-0.1.0-debug.apk`.
-- Not yet published to GitHub; `.github/workflows/android.yml` is ready and untested in CI.
+- v1 is **implemented and compiled successfully** (`BUILD SUCCESSFUL`). A debug APK built from the
+  original source is recorded by `build-output/SHA256SUMS.txt` (the binary is not in Git).
+- Published to GitHub. `.github/workflows/android.yml` follows the same shape as the owner's Hpic
+  and zTube workflows: source-layout guards, version from `BUILD_VERSION.txt`, JDK 17 + Gradle 8.7
+  + SDK 34, `assembleDebug assembleRelease testDebugUnitTest`, aapt/apksigner verification,
+  renamed APKs with `SHA256SUMS.txt`, a versioned source ZIP, a build log, and a `release` job
+  that publishes everything to a GitHub Release on `v*` tags.
+- Release APKs are signed with the bundled public sideload key `signing/zscan-ci-keystore.p12`
+  (`zscanci` / `zscan`), so every CI/local build installs as an update. Repository secrets can
+  override it.
 - OCR, manual crop adjustment, and page reordering are **not** implemented (see roadmap).
 
 ## Build
 
 ```bash
 export ANDROID_HOME=/path/to/android-sdk   # platform 34 + build-tools 34.0.0 installed
-./gradlew assembleDebug
-# -> app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug assembleRelease
+# -> app/build/outputs/apk/{debug,release}/app-*.apk
 ```
 
 On a low-RAM machine (≤2 GB), use:
@@ -50,6 +57,12 @@ Do not push to a remote or add credentials unless the human explicitly asks.
    must always degrade gracefully to the built-in engine.
 4. **Everything must degrade gracefully without OpenCV** — `ImageEnhancer` falls back to
    `ColorMatrix` processing if the native library fails to load.
+5. **`BUILD_VERSION.txt` is the version source of truth** (name on line 1, code on line 2). The
+   Gradle build reads it; CI passes `-PappVersionName` / `-PappVersionCode` overrides and checks
+   the resulting APK with `aapt dump badging`. Bump it whenever you cut a release.
+6. **Don't replace the sideload key.** `signing/zscan-ci-keystore.p12` is public on purpose; a new
+   certificate means "App not installed" when users update by sideloading. Use a private keystore
+   via secrets/`-PzscanKeystoreFile` only if you intend to change the signing identity.
 
 ## Where things are
 
@@ -63,9 +76,12 @@ app/src/main/java/com/zahid/scan/
   ScanSession.kt       page list (SnapshotStateList) backed by JPEGs in filesDir/pages
   XiaomiScanner.kt     HyperOS document-mode probing (explicit components, actions, capture fallback)
 app/src/main/res/       adaptive icon, colors, strings, theme
-.github/workflows/android.yml  debug build -> artifact; optional signed release; release on tag
+.github/workflows/android.yml  Hpic-style CI: guards, versioning, signed APKs, artifacts, release on v* tag
+BUILD_VERSION.txt      version name + code, read by Gradle and CI
+tools/check_sources.py pre-Gradle layout / no-GMS / wrapper-hash guards
+signing/               public CI sideload keystore (PKCS#12)
 docs/                  handoff + build verification + research report
-build-output/          prebuilt debug APK
+build-output/          checksum of the original prebuilt debug APK
 ```
 
 ## Roadmap (in priority order)

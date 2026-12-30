@@ -29,7 +29,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: zscan-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  # Serialize builds per ref/event. A queued tag build must never be cancelled by
+  # a later branch push, since the release job of that tag run publishes assets.
+  group: zscan-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:

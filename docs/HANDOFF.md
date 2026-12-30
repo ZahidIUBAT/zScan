@@ -28,7 +28,7 @@ Decision taken with the owner:
 | Scanning engine | CameraX + OpenCV (no Google dependency) |
 | Xiaomi scanner | Experimental intent probing only, never required |
 | PDF | `android.graphics.pdf.PdfDocument`, A4/Letter, saved to `Downloads/zScan` |
-| CI | GitHub Actions, debug APK artifact, optional signed release via secrets |
+| CI | GitHub Actions, versioned debug + signed release APK artifacts, checksums, source ZIP, GitHub Release on `v*` tags |
 
 Why not fork the alternatives (researched in `docs/Redmi-Scanner-Research-Report.md`):
 **FairScan** is a great Kotlin/CameraX/OpenCV reference but is **GPLv3**; **OSS-DocumentScanner** is
@@ -68,9 +68,19 @@ Low-RAM machines (≤2 GB) need constrained settings — see `AGENTS.md` or
 `docs/BUILD-VERIFICATION.md`. Expect a first build of 10–20 minutes on 2 cores (dependency download
 plus D8 over the 113 MB OpenCV AAR).
 
-CI: pushing to `main` runs `.github/workflows/android.yml` → artifact `zScan-debug`. For signed
-releases, add repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
-`KEY_PASSWORD`; tagging `v*` attaches APKs to a GitHub Release.
+CI: any push/PR runs `.github/workflows/android.yml`, shaped like the owner's Hpic/zTube
+workflows. `tools/check_sources.py` guards the layout, the no-GMS rule and the wrapper checksum;
+the version comes from `BUILD_VERSION.txt` (overridable via `-PappVersionName` / `-PappVersionCode`
+or workflow-dispatch inputs); JDK 17 + Gradle 8.7 + SDK 34 are installed; `assembleDebug
+assembleRelease testDebugUnitTest` run; APKs are verified with `aapt`/`apksigner`, renamed to
+`zScan-<version>-{debug,release}.apk`, and uploaded with `SHA256SUMS.txt`, a versioned source ZIP
+and a build log. A `v*` tag also triggers the `release` job, which creates/updates the GitHub
+Release with those assets.
+
+Releases are always signed with the bundled public sideload key
+`signing/zscan-ci-keystore.p12` (`zscanci` / `zscan`) so installs update in place. To sign with a
+private key instead, set `ZSCAN_KEYSTORE_BASE64`, `ZSCAN_KEYSTORE_PASSWORD`, `ZSCAN_KEY_ALIAS`,
+`ZSCAN_KEY_PASSWORD` (the older `KEYSTORE_*` / `KEY_*` names are accepted as fallbacks).
 
 ## 5. Version pins (do not bump casually)
 
@@ -117,4 +127,8 @@ releases, add repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_AL
 | `docs/BUILD-VERIFICATION.md` | what was built, with what tooling, and the exact result |
 | `docs/Redmi-Scanner-Research-Report.md` | device/ROM/repo/API research behind the decisions |
 | `README.md` | user-facing readme (features, install, publishing) |
-| `build-output/zScan-0.1.0-debug.apk` | prebuilt, installable debug APK |
+| `BUILD_VERSION.txt` | version name + code, read by Gradle and CI |
+| `.github/workflows/android.yml` | the build and release pipeline |
+| `tools/check_sources.py` | pre-Gradle layout / no-GMS / wrapper-hash guards |
+| `signing/zscan-ci-keystore.p12` | public CI sideload signing key |
+| `build-output/SHA256SUMS.txt` | checksum of the original prebuilt debug APK |
