@@ -1,0 +1,44 @@
+name: Validate
+
+# Fast guard job: no Android SDK, no Gradle, no dependencies. Catches a broken
+# project layout, a changed wrapper JAR, a malformed BUILD_VERSION.txt or a
+# Google Play Services / ML Kit dependency before the expensive APK build.
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  sources:
+    name: Source layout and no-GMS rules
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check sources
+        run: python3 tools/check_sources.py
+
+      - name: Check workflow files parse as YAML
+        run: |
+          python3 - <<'PY'
+          import importlib.util, pathlib, sys
+          if importlib.util.find_spec("yaml") is None:
+              print("PyYAML is unavailable; skipping YAML parse check")
+              sys.exit(0)
+          import yaml
+          for path in sorted(pathlib.Path(".github/workflows").glob("*.yml")):
+              data = yaml.safe_load(path.read_text())
+              assert "jobs" in data and "name" in data, f"{path}: not a workflow"
+              print(f"{path}: OK ({len(data['jobs'])} jobs)")
+          PY
