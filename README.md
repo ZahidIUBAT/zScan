@@ -6,15 +6,20 @@ Package: `com.zahid.scan` · minSdk 26 (Android 8.0) · targetSdk 34 · Kotlin +
 
 ---
 
-## Prebuilt APK
+## Get the APK
 
-A debug APK compiled from this exact source is included:
+Every push is built by GitHub Actions; tagged versions are published on the
+[Releases page](https://github.com/ZahidIUBAT/zScan/releases). Download
+`zScan-<version>-release.apk` (signed with the bundled sideload key) or
+`zScan-<version>-debug.apk`; both are ~51 MB with OpenCV natives for
+`arm64-v8a` + `armeabi-v7a`, and `SHA256SUMS.txt` is attached next to them.
 
+```bash
+adb install -r zScan-0.1.0-release.apk
 ```
-build-output/zScan-0.1.0-debug.apk      51 MB · arm64-v8a + armeabi-v7a
-```
 
-Install it with `adb install -r build-output/zScan-0.1.0-debug.apk`, or copy it to the phone and tap it (allow "Install unknown apps" for your file manager). It is debug-signed, so Android will warn about an unknown developer — that is expected.
+Or copy the APK to the phone and tap it (allow "Install unknown apps" for your file manager).
+Android will warn about an unknown developer — that is expected for a sideloaded app.
 
 ## What it does (v1)
 

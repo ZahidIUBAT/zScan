@@ -83,7 +83,11 @@ complete APK in the previous run. Nothing in the zip is missing or truncated.
 
 - No device or emulator run: camera capture, OpenCV processing, and PDF export are compiled but
   have not been executed on hardware. First install on the Redmi Note 13 Pro 5G is the real test.
-- The GitHub Actions workflow has not been run in CI (no repo exists yet). It only uses standard,
-  well-known actions (`checkout@v4`, `setup-java@v4`, `gradle/actions/setup-gradle@v4`,
-  `upload-artifact@v4`, `softprops/action-gh-release@v2`).
+- GitHub Actions: `.github/workflows/android.yml` now runs the same build on `ubuntu-24.04` with
+  pinned `checkout@v4`, `setup-java@v5`, `gradle/actions/setup-gradle@v4`, `upload-artifact@v4`
+  and `download-artifact@v4`, plus aapt/apksigner verification of both APKs. The first runs on this
+  repository were created but GitHub never assigned a hosted runner (they sat in `queued`), so
+  there is **no successful CI build recorded yet** — see the Actions tab. The workflow YAML and
+  all its shell scripts were syntax-checked locally, `tools/check_sources.py` passes, and the
+  Gradle wrapper JAR and sideload key are checksum/format verified.
 - Lint was not run (`assembleDebug` does not run it).
