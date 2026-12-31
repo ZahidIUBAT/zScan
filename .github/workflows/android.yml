@@ -1,0 +1,359 @@
+name: Build zScan APK
+
+# Builds the Android app on every push/PR, publishes signed APKs plus a versioned
+# source archive as run artifacts, and attaches everything to a GitHub Release
+# when a v* tag is pushed.
+#
+# Signing: set the ZSCAN_KEYSTORE_* repository secrets for a private release key.
+# Without them every build is signed with the bundled sideload key in
+# signing/zscan-ci-keystore.p12, so APKs keep the same signature and install as
+# updates in place (that key is public — treat it as a convenience, not a secret).
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'BUILD_VERSION.txt'
+      - 'signing/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Version name override (default: BUILD_VERSION.txt or tag)'
+        required: false
+        type: string
+      version_code:
+        description: 'Version code override (default: BUILD_VERSION.txt)'
+        required: false
+        type: string
+
+# Read-only by default. Only the release job publishes, and it asks for `contents: write`
+# on itself; a job that runs a pull request's Gradle code must not hold a token that can
+# write to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Assemble debug + release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      version_name: ${{ steps.version.outputs.version_name }}
+      version_code: ${{ steps.version.outputs.version_code }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Verify bundled Gradle wrapper checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected='cb0da6751c2b753a16ac168bb354870ebb1e162e9083f116729cec9c781156b8'
+          actual="$(sha256sum gradle/wrapper/gradle-wrapper.jar | awk '{print $1}')"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::Bundled Gradle wrapper JAR checksum mismatch: expected $expected, got $actual"
+            exit 1
+          fi
+          echo "Gradle wrapper hash verified: $actual"
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        env:
+          INPUT_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_CODE: ${{ github.event.inputs.version_code }}
+        run: |
+          set -euo pipefail
+          file_version="$(sed -n '1{s/\r$//;p;}' BUILD_VERSION.txt | xargs)"
+          file_code="$(sed -n '2{s/\r$//;p;}' BUILD_VERSION.txt | xargs)"
+          version_name="${INPUT_NAME:-}"
+          if [[ -z "$version_name" && "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            version_name="${GITHUB_REF_NAME#v}"
+          fi
+          version_name="${version_name:-$file_version}"
+          version_code="${INPUT_CODE:-$file_code}"
+          [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Bad version name '$version_name'"; exit 1; }
+          [[ "$version_code" =~ ^[0-9]+$ ]] || { echo "::error::Bad version code '$version_code'"; exit 1; }
+          {
+            echo "version_name=$version_name"
+            echo "version_code=$version_code"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### zScan $version_name ($version_code)"
+            echo ""
+            echo "| Input | Value |"
+            echo "|---|---|"
+            echo "| BUILD_VERSION.txt | \`$file_version / $file_code\` |"
+            echo "| Build version | \`$version_name / $version_code\` |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: false
+
+      - name: Locate the Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ ! -d "$sdk" ]]; then
+            echo "::error::No Android SDK at $sdk"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          ls "$sdk"
+          if [[ -d "$sdk/cmdline-tools/latest/bin" ]]; then
+            echo "$sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          elif [[ -d "$sdk/cmdline-tools/bin" ]]; then
+            echo "$sdk/cmdline-tools/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install platform and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if ! command -v sdkmanager >/dev/null 2>&1; then
+            echo "sdkmanager missing; installing command-line tools"
+            curl -fsSL -o /tmp/cmdline-tools.zip \
+              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            mkdir -p "$sdk/cmdline-tools"
+            unzip -q /tmp/cmdline-tools.zip -d "$sdk/cmdline-tools"
+            rm -rf "$sdk/cmdline-tools/latest"
+            mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
+            echo "$sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+            export PATH="$sdk/cmdline-tools/latest/bin:$PATH"
+          fi
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          # compileSdk/targetSdk 34 in app/build.gradle.kts — keep in step with it.
+          sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+          echo "--- installed build-tools ---"
+          ls "$sdk/build-tools" || true
+          echo "ANDROID_HOME=$sdk"
+
+      - name: Prepare signing key
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ZSCAN_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ZSCAN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ZSCAN_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ZSCAN_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KEYSTORE_BASE64:-}" && -n "${KEYSTORE_PASSWORD:-}" ]]; then
+            keystore="$RUNNER_TEMP/zscan-release.p12"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+            {
+              echo "ZSCAN_KEYSTORE_FILE=$keystore"
+              echo "ZSCAN_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ZSCAN_KEYSTORE_ALIAS=${KEY_ALIAS:-zscan}"
+              echo "ZSCAN_KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            } >> "$GITHUB_ENV"
+            echo "source=secret" >> "$GITHUB_OUTPUT"
+            echo "Using repository secret keystore (ZSCAN_KEYSTORE_*)."
+          else
+            # Bundled sideload key checked into the repository so that every CI
+            # build has the same signature and installs as an update. It is
+            # public by design; set the secrets above for a private key.
+            {
+              echo "ZSCAN_KEYSTORE_FILE=$GITHUB_WORKSPACE/signing/zscan-ci-keystore.p12"
+              echo "ZSCAN_KEYSTORE_PASSWORD=zscanci"
+              echo "ZSCAN_KEYSTORE_ALIAS=zscan"
+              echo "ZSCAN_KEY_PASSWORD=zscanci"
+            } >> "$GITHUB_ENV"
+            echo "source=bundled" >> "$GITHUB_OUTPUT"
+            echo "::warning::No ZSCAN_KEYSTORE_* secrets set — signing with the bundled public CI key (signing/zscan-ci-keystore.p12)."
+          fi
+
+      - name: Build debug and release APKs
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          log="$RUNNER_TEMP/gradle.log"
+          set +e
+          ./gradlew --no-daemon --stacktrace --console=plain \
+            -PappVersionName="$VERSION_NAME" \
+            -PappVersionCode="$VERSION_CODE" \
+            -PzscanKeystoreFile="$ZSCAN_KEYSTORE_FILE" \
+            -PzscanKeystorePassword="$ZSCAN_KEYSTORE_PASSWORD" \
+            -PzscanKeyAlias="$ZSCAN_KEYSTORE_ALIAS" \
+            -PzscanKeyPassword="$ZSCAN_KEY_PASSWORD" \
+            assembleDebug assembleRelease testDebugUnitTest 2>&1 | tee "$log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [[ "$status" -ne 0 ]]; then
+            # Logs are not always reachable from outside CI; surface the tail as an
+            # annotation so the failure is visible in the PR checks UI and API.
+            {
+              echo "== compiler errors =="
+              grep -E '^e: |error:|Error:|error\[|Execution failed for task' "$log" | head -50
+              echo "== what went wrong =="
+              awk '/What went wrong/{flag=1} flag{print} /^\* Try:/{flag=0}' "$log" | head -40
+            } | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' > "$RUNNER_TEMP/tail.txt"
+            echo "::error::Gradle exited with $status%0A$(cat "$RUNNER_TEMP/tail.txt")"
+            exit "$status"
+          fi
+
+      - name: Verify, rename and checksum
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          aapt="$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -name aapt -type f | sort -V | tail -1)"
+          signer="$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -name apksigner -type f | sort -V | tail -1)"
+          release_apk="app/build/outputs/apk/release/app-release.apk"
+          debug_apk="app/build/outputs/apk/debug/app-debug.apk"
+          for candidate in "$release_apk" "$debug_apk"; do
+            test -f "$candidate" || { echo "::error::Missing $candidate"; exit 1; }
+          done
+          cp "$release_apk" "dist/zScan-${VERSION_NAME}-release.apk"
+          cp "$debug_apk" "dist/zScan-${VERSION_NAME}-debug.apk"
+          for apk in dist/*.apk; do
+            echo "--- $apk"
+            "$aapt" dump badging "$apk" | head -1
+            "$signer" verify --print-certs "$apk" | head -4
+            grep -q "versionName='${VERSION_NAME}" <("$aapt" dump badging "$apk") || {
+              echo "::error::Version mismatch in $apk"; exit 1; }
+            grep -q "versionCode='${VERSION_CODE}'" <("$aapt" dump badging "$apk") || {
+              echo "::error::Version code mismatch in $apk"; exit 1; }
+            # The scanner is useless without its native engine: OpenCV must ship
+            # for the phone's ABI (arm64-v8a, Redmi Note 13 Pro 5G).
+            unzip -l "$apk" | grep -q 'lib/arm64-v8a/libopencv_java4.so' || {
+              echo "::error::libopencv_java4.so missing for arm64-v8a in $apk"; exit 1; }
+          done
+          (cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          {
+            echo ""
+            echo "### Artifacts"
+            echo ""
+            echo "Signing key source: \`${{ steps.signing.outputs.source }}\`"
+            echo ""
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Package versioned source archive
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          archive="dist/zScan-v${VERSION_NAME}-Source.zip"
+          # The bundled signing key is committed to the repo, so it stays in the
+          # archive too: the source zip builds as-is and keeps the same signature.
+          zip -rq "$archive" . \
+            -x "./.git/*" "./build/*" "./app/build/*" "./.gradle/*" "./dist/*" "*.apk" "*.aab"
+          unzip -l "$archive" | tail -3
+
+      - name: Upload unit test report when it fails
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+
+      - name: Upload Gradle log on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gradle-log
+          path: ${{ runner.temp }}/gradle.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zscan-apks-${{ steps.version.outputs.version_name }}
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload source archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zscan-source-${{ steps.version.outputs.version_name }}
+          path: dist/zScan-v*-Source.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la dist
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            echo "zScan $VERSION_NAME"
+            echo
+            echo "- Camera document scanner (CameraX) with automatic page-edge detection and perspective correction (OpenCV)"
+            echo "- Enhancement modes: Original / Enhance (CLAHE) / B&W (adaptive threshold)"
+            echo "- Import images from the gallery, or share images into zScan from any app"
+            echo "- Multi-page PDF export (A4 / Letter) to Downloads/zScan, then the share sheet"
+            echo "- No Google Play Services required — works on Chinese HyperOS ROMs"
+            echo
+            echo "Install zScan-$VERSION_NAME-release.apk. Android will ask you to allow installs from this source."
+          } > "$notes"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "zScan $VERSION_NAME" --notes-file "$notes"
+          fi

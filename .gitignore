@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+local.properties
+.idea/
+.DS_Store
+build/
+captures/
+.externalNativeBuild
+.cxx
+*.apk
+*.aab
+*.keystore
+*.jks
+release.jks.b64
+keystore.properties
+# CI output staged for upload (dist/zScan-<version>-*.apk, SHA256SUMS.txt, source zip)
+dist/

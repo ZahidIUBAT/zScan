@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">zScan</string>
+    <string name="scan_with_camera">Scan with camera</string>
+    <string name="try_xiaomi_scanner">Try Xiaomi Document mode</string>
+    <string name="import_images">Import from gallery</string>
+    <string name="create_pdf">Create PDF</string>
+    <string name="pages">Pages</string>
+    <string name="empty_pages">No pages yet. Scan or import an image to begin.</string>
+    <string name="capture">Capture</string>
+    <string name="camera_permission_needed">Camera permission is required to scan.</string>
+</resources>

@@ -1,0 +1,337 @@
+package com.zahid.scan
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private enum class Screen { HOME, CAMERA }
+
+@Composable
+fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
+    val context = LocalContext.current
+    val session = remember { ScanSession(context) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    var screen by remember { mutableStateOf(Screen.HOME) }
+    var processing by remember { mutableStateOf(false) }
+    var pageSize by remember { mutableStateOf(PdfPageSize.A4) }
+    var enhanceMode by remember { mutableStateOf(EnhanceMode.ENHANCED) }
+    val importedPages = remember { mutableStateListOf<File>() }
+
+    // Pages arriving through the share sheet.
+    LaunchedEffect(startWithUris) {
+        if (startWithUris.isEmpty()) return@LaunchedEffect
+        processing = true
+        withContext(Dispatchers.IO) {
+            startWithUris.forEach { uri ->
+                session.importUri(uri)?.let { file -> importedPages.add(file) }
+            }
+        }
+        if (importedPages.isNotEmpty()) {
+            session.addPages(importedPages.toList())
+            importedPages.clear()
+            snackbar.showSnackbar("Imported ${session.pages.size} page(s)")
+        }
+        processing = false
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            processing = true
+            val files = withContext(Dispatchers.IO) {
+                uris.mapNotNull { session.importUri(it) }
+            }
+            session.addPages(files)
+            processing = false
+            snackbar.showSnackbar("Imported ${files.size} page(s)")
+        }
+    }
+
+    val xiaomiLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val data = result.data
+        val uri = data?.data
+            ?: @Suppress("DEPRECATION") (data?.extras?.get("data") as? Bitmap)?.let { bmp ->
+                writeTempBitmap(context, bmp)
+            }
+        if (uri != null) {
+            scope.launch {
+                processing = true
+                val file = withContext(Dispatchers.IO) { session.importUri(uri) }
+                if (file != null) session.addPage(file)
+                processing = false
+                if (file != null) snackbar.showSnackbar("Added 1 page from Xiaomi camera")
+                else snackbar.showSnackbar("Could not read the captured image")
+            }
+        } else {
+            scope.launch { snackbar.showSnackbar("Xiaomi camera returned no image") }
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when (screen) {
+                Screen.CAMERA -> CameraScanScreen(
+                    enhanceMode = enhanceMode,
+                    onModeChange = { enhanceMode = it },
+                    onCaptured = { file ->
+                        session.addPage(file)
+                        scope.launch { snackbar.showSnackbar("Page ${session.pages.size} captured") }
+                    },
+                    onClose = { screen = Screen.HOME }
+                )
+
+                Screen.HOME -> HomeScreen(
+                    pages = session.pages,
+                    processing = processing,
+                    pageSize = pageSize,
+                    onPageSizeChange = { pageSize = it },
+                    onScan = { screen = Screen.CAMERA },
+                    onImport = { importLauncher.launch("image/*") },
+                    onXiaomi = {
+                        val activity = context.findActivity()
+                        if (activity == null) {
+                            scope.launch { snackbar.showSnackbar("Cannot launch camera from here") }
+                        } else {
+                            val launched = XiaomiScanner.launch(activity, xiaomiLauncher, null)
+                            if (!launched) {
+                                scope.launch {
+                                    snackbar.showSnackbar(
+                                        "HyperOS document mode is not exposed to apps. " +
+                                            "Scan with camera instead."
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onDelete = { file -> session.remove(file) },
+                    onCreatePdf = {
+                        scope.launch {
+                            processing = true
+                            val uri = withContext(Dispatchers.IO) {
+                                PdfCreator.create(context, session.pages.toList(), pageSize)
+                            }
+                            processing = false
+                            if (uri == null) {
+                                snackbar.showSnackbar("PDF creation failed")
+                            } else {
+                                snackbar.showSnackbar("PDF saved to Downloads/zScan")
+                                sharePdf(context, uri)
+                            }
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    pages: List<File>,
+    processing: Boolean,
+    pageSize: PdfPageSize,
+    onPageSizeChange: (PdfPageSize) -> Unit,
+    onScan: () -> Unit,
+    onImport: () -> Unit,
+    onXiaomi: () -> Unit,
+    onDelete: (File) -> Unit,
+    onCreatePdf: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        Spacer(Modifier.height(24.dp))
+        Text("zScan", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Text(
+            "Documents to PDF, on device",
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(20.dp))
+
+        Button(
+            onClick = onScan,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) { Text("Scan with camera") }
+
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onImport, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                Text("Import", fontSize = 14.sp)
+            }
+            OutlinedButton(onClick = onXiaomi, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                Text("Xiaomi mode", fontSize = 14.sp)
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Pages (${pages.size})", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            Spacer(Modifier.weight(1f))
+            if (processing) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        if (pages.isEmpty()) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Text(
+                    "No pages yet.\nScan a document or import an image to begin.",
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(pages, key = { it.absolutePath }) { file ->
+                    PageThumbnail(file = file, onDelete = { onDelete(file) })
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            PdfPageSize.entries.forEach { size ->
+                val selected = size == pageSize
+                OutlinedButton(
+                    onClick = { onPageSizeChange(size) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                ) { Text(if (selected) "● ${size.label}" else size.label, fontSize = 13.sp) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = onCreatePdf,
+            enabled = pages.isNotEmpty() && !processing,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) { Text(if (processing) "Working…" else "Create PDF") }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun PageThumbnail(file: File, onDelete: () -> Unit) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath) {
+        value = withContext(Dispatchers.IO) { PdfCreator.previewBitmap(file, 400) }
+    }
+    Box(
+        Modifier
+            .aspectRatio(0.72f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        bitmap?.let {
+            Image(
+                bitmap = it.asImageBitmap(),
+                contentDescription = "Scanned page",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
+        OutlinedButton(
+            onClick = onDelete,
+            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(30.dp),
+            shape = RoundedCornerShape(15.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+        ) { Text("✕", fontSize = 12.sp) }
+    }
+}
+
+private fun sharePdf(context: Context, uri: Uri) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "application/pdf"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Share PDF").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+private fun writeTempBitmap(context: Context, bitmap: Bitmap): Uri? = runCatching {
+    val file = File(context.cacheDir, "xiaomi_${System.currentTimeMillis()}.jpg")
+    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+    Uri.fromFile(file)
+}.getOrNull()
+
+internal fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
