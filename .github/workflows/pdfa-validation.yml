@@ -95,7 +95,10 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          ./gradlew :app:testDebugUnitTest --tests "com.zahid.scan.PdfAWriterTest" 2>&1 | tee generate.log
+          # --no-build-cache: PdfAWriterTest writes app/build/pdfa-sample.pdf
+          # as a side effect; a FROM-CACHE test result would skip execution
+          # and the sample would never be generated.
+          ./gradlew :app:testDebugUnitTest --no-build-cache --tests "com.zahid.scan.PdfAWriterTest" 2>&1 | tee generate.log
           code=${PIPESTATUS[0]}
           ls -la app/build/ 2>/dev/null | head -20 || true
           if [[ $code -ne 0 ]]; then
