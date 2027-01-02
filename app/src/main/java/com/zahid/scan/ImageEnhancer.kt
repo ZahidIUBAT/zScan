@@ -147,10 +147,10 @@ object ImageEnhancer {
             val src = Mat()
             Utils.bitmapToMat(source, src)
 
-            val tl = Point(quad.tl.x * source.width, quad.tl.y * source.height)
-            val tr = Point(quad.tr.x * source.width, quad.tr.y * source.height)
-            val br = Point(quad.br.x * source.width, quad.br.y * source.height)
-            val bl = Point(quad.bl.x * source.width, quad.bl.y * source.height)
+            val tl = Point(quad.tl.x * source.width.toDouble(), quad.tl.y * source.height.toDouble())
+            val tr = Point(quad.tr.x * source.width.toDouble(), quad.tr.y * source.height.toDouble())
+            val br = Point(quad.br.x * source.width.toDouble(), quad.br.y * source.height.toDouble())
+            val bl = Point(quad.bl.x * source.width.toDouble(), quad.bl.y * source.height.toDouble())
 
             fun d(a: Point, b: Point) = hypot(a.x - b.x, a.y - b.y)
             val width = max(d(tl, tr), d(bl, br)).roundToInt()

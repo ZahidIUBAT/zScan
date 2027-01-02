@@ -209,10 +209,10 @@ object EdgeDetector {
     /** Refines corners to sub-pixel positions; returns null (keep original) on any problem. */
     private fun refineCorners(gray: Mat, quad: QuadNorm, cols: Int, rows: Int): QuadNorm? = runCatching {
         val corners = MatOfPoint2f(
-            Point(quad.tl.x * cols, quad.tl.y * rows),
-            Point(quad.tr.x * cols, quad.tr.y * rows),
-            Point(quad.br.x * cols, quad.br.y * rows),
-            Point(quad.bl.x * cols, quad.bl.y * rows)
+            Point(quad.tl.x * cols.toDouble(), quad.tl.y * rows.toDouble()),
+            Point(quad.tr.x * cols.toDouble(), quad.tr.y * rows.toDouble()),
+            Point(quad.br.x * cols.toDouble(), quad.br.y * rows.toDouble()),
+            Point(quad.bl.x * cols.toDouble(), quad.bl.y * rows.toDouble())
         )
         val criteria = org.opencv.core.TermCriteria(
             org.opencv.core.TermCriteria.COUNT or org.opencv.core.TermCriteria.EPS, 30, 0.01

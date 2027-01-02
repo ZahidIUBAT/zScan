@@ -521,7 +521,7 @@ private class LiveQuadDetector(
         when (((degrees % 360) + 360) % 360) {
             90 -> Core.rotate(mat, out, Core.ROTATE_90_CLOCKWISE)
             180 -> Core.rotate(mat, out, Core.ROTATE_180)
-            270 -> Core.rotate(mat, out, Core.ROTATE_270_COUNTERCLOCKWISE)
+            270 -> Core.rotate(mat, out, Core.ROTATE_90_COUNTERCLOCKWISE)
             else -> mat.copyTo(out)
         }
         return out

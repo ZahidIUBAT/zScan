@@ -210,9 +210,9 @@ class ScanSession(private val context: Context) {
 
     private fun loadIndex() = runCatching {
         val file = indexFile
-        if (!file.isFile) return
+        if (!file.isFile) return@runCatching
         val root = JSONObject(file.readText())
-        val arr = root.optJSONArray("pages") ?: return
+        val arr = root.optJSONArray("pages") ?: return@runCatching
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             val id = obj.optString("id")

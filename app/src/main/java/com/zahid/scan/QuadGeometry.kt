@@ -9,6 +9,7 @@ import kotlin.math.abs
  * same thing. Pure Kotlin (no Android/OpenCV types) so it is unit-testable.
  */
 data class Pt(val x: Float, val y: Float) {
+    operator fun times(scalar: Float): Pt = Pt(x * scalar, y * scalar)
     operator fun minus(other: Pt): Pt = Pt(x - other.x, y - other.y)
     operator fun plus(other: Pt): Pt = Pt(x + other.x, y + other.y)
     fun clamped(margin: Float = 0f): Pt = Pt(x.coerceIn(margin, 1f - margin), y.coerceIn(margin, 1f - margin))
