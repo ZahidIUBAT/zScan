@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -68,25 +69,24 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
     val snackbar = remember { SnackbarHostState() }
 
     var screen by remember { mutableStateOf(Screen.HOME) }
+    var editingPageId by remember { mutableStateOf<String?>(null) }
     var processing by remember { mutableStateOf(false) }
     var pageSize by remember { mutableStateOf(PdfPageSize.A4) }
     var enhanceMode by remember { mutableStateOf(EnhanceMode.ENHANCED) }
-    val importedPages = remember { mutableStateListOf<File>() }
+
+    suspend fun importUris(uris: List<Uri>) {
+        var added = 0
+        for (uri in uris) {
+            if (session.importPage(uri, enhanceMode) != null) added++
+        }
+        snackbar.showSnackbar("Imported $added page(s)")
+    }
 
     // Pages arriving through the share sheet.
     LaunchedEffect(startWithUris) {
         if (startWithUris.isEmpty()) return@LaunchedEffect
         processing = true
-        withContext(Dispatchers.IO) {
-            startWithUris.forEach { uri ->
-                session.importUri(uri)?.let { file -> importedPages.add(file) }
-            }
-        }
-        if (importedPages.isNotEmpty()) {
-            session.addPages(importedPages.toList())
-            importedPages.clear()
-            snackbar.showSnackbar("Imported ${session.pages.size} page(s)")
-        }
+        importUris(startWithUris)
         processing = false
     }
 
@@ -96,12 +96,8 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             processing = true
-            val files = withContext(Dispatchers.IO) {
-                uris.mapNotNull { session.importUri(it) }
-            }
-            session.addPages(files)
+            importUris(uris)
             processing = false
-            snackbar.showSnackbar("Imported ${files.size} page(s)")
         }
     }
 
@@ -117,10 +113,9 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
         if (uri != null) {
             scope.launch {
                 processing = true
-                val file = withContext(Dispatchers.IO) { session.importUri(uri) }
-                if (file != null) session.addPage(file)
+                val page = session.importPage(uri, enhanceMode)
                 processing = false
-                if (file != null) snackbar.showSnackbar("Added 1 page from Xiaomi camera")
+                if (page != null) snackbar.showSnackbar("Added 1 page from Xiaomi camera")
                 else snackbar.showSnackbar("Could not read the captured image")
             }
         } else {
@@ -133,18 +128,31 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            when (screen) {
-                Screen.CAMERA -> CameraScanScreen(
+            val editingId = editingPageId
+            when {
+                editingId != null -> PageEditorScreen(
+                    session = session,
+                    pageId = editingId,
+                    onClose = { editingPageId = null },
+                    onDeleted = {
+                        editingPageId = null
+                        scope.launch { snackbar.showSnackbar("Page deleted") }
+                    }
+                )
+
+                screen == Screen.CAMERA -> CameraScanScreen(
+                    session = session,
                     enhanceMode = enhanceMode,
                     onModeChange = { enhanceMode = it },
-                    onCaptured = { file ->
-                        session.addPage(file)
-                        scope.launch { snackbar.showSnackbar("Page ${session.pages.size} captured") }
+                    pageCount = session.pages.size,
+                    onCaptured = { page ->
+                        val n = session.pages.indexOfFirst { it.id == page.id } + 1
+                        scope.launch { snackbar.showSnackbar("Page $n captured") }
                     },
                     onClose = { screen = Screen.HOME }
                 )
 
-                Screen.HOME -> HomeScreen(
+                else -> HomeScreen(
                     pages = session.pages,
                     processing = processing,
                     pageSize = pageSize,
@@ -167,12 +175,18 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
                             }
                         }
                     },
-                    onDelete = { file -> session.remove(file) },
+                    onOpenPage = { editingPageId = it.id },
+                    onDelete = { session.remove(it) },
+                    onClearAll = {
+                        session.clear()
+                        scope.launch { snackbar.showSnackbar("All pages cleared") }
+                    },
                     onCreatePdf = {
                         scope.launch {
                             processing = true
+                            val files = session.pages.map { it.renderedFile }
                             val uri = withContext(Dispatchers.IO) {
-                                PdfCreator.create(context, session.pages.toList(), pageSize)
+                                PdfCreator.create(context, files, pageSize)
                             }
                             processing = false
                             if (uri == null) {
@@ -191,14 +205,16 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
 
 @Composable
 private fun HomeScreen(
-    pages: List<File>,
+    pages: List<ScanPage>,
     processing: Boolean,
     pageSize: PdfPageSize,
     onPageSizeChange: (PdfPageSize) -> Unit,
     onScan: () -> Unit,
     onImport: () -> Unit,
     onXiaomi: () -> Unit,
-    onDelete: (File) -> Unit,
+    onOpenPage: (ScanPage) -> Unit,
+    onDelete: (ScanPage) -> Unit,
+    onClearAll: () -> Unit,
     onCreatePdf: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -231,6 +247,15 @@ private fun HomeScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Pages (${pages.size})", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
+            if (pages.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = onClearAll,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF8A80))
+                ) { Text("Clear all", fontSize = 12.sp) }
+                Spacer(Modifier.size(8.dp))
+            }
             if (processing) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             }
@@ -240,7 +265,7 @@ private fun HomeScreen(
         if (pages.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(
-                    "No pages yet.\nScan a document or import an image to begin.",
+                    "No pages yet.\nScan a document or import an image to begin.\nTap a page to crop, rotate and adjust it.",
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -252,8 +277,12 @@ private fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(pages, key = { it.absolutePath }) { file ->
-                    PageThumbnail(file = file, onDelete = { onDelete(file) })
+                items(pages, key = { it.id }) { page ->
+                    PageThumbnail(
+                        file = page.renderedFile,
+                        onClick = { onOpenPage(page) },
+                        onDelete = { onDelete(page) }
+                    )
                 }
             }
         }
@@ -285,8 +314,8 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun PageThumbnail(file: File, onDelete: () -> Unit) {
-    val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath) {
+private fun PageThumbnail(file: File, onClick: () -> Unit, onDelete: () -> Unit) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath, file.lastModified()) {
         value = withContext(Dispatchers.IO) { PdfCreator.previewBitmap(file, 400) }
     }
     Box(
@@ -294,11 +323,12 @@ private fun PageThumbnail(file: File, onDelete: () -> Unit) {
             .aspectRatio(0.72f)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { onClick() }
     ) {
         bitmap?.let {
             Image(
                 bitmap = it.asImageBitmap(),
-                contentDescription = "Scanned page",
+                contentDescription = "Scanned page — tap to edit",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )

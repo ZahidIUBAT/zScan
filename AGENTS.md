@@ -23,7 +23,14 @@ must not be any.
   Browser / zTube): version from `BUILD_VERSION.txt`, debug + signed-release
   build, `aapt`/`apksigner` verification, `SHA256SUMS.txt`, versioned source
   zip, and a GitHub Release on every `v*` tag.
-- OCR, manual crop adjustment, and page reordering are **not** implemented (see roadmap).
+- v0.2.0 adds the full Genius-Scan-style editing model: live edge-detection overlay +
+  stability-based auto-capture (`CameraScanScreen`/`EdgeDetector`), a draggable-corner
+  crop editor with live warped preview (`PageEditorScreen`), per-page filter +
+  brightness/contrast/details + rotation + reorder, and shadow-flattening quality
+  enhancement (`ImageEnhancer`). Pages are **non-destructive**: a raw capture is kept
+  (`<id>_raw.jpg`) and the rendered JPEG is re-created from raw + edits on every change;
+  edits persist in `filesDir/pages/index.json` and survive process death.
+- OCR is **not** implemented yet (see roadmap).
 
 ## Build
 
@@ -73,6 +80,18 @@ private keystore (`.gitignore` excludes `*.jks`/`*.keystore`).
 5. **CI pins the Gradle wrapper JAR by SHA-256** (`cb0da675…156b8`, checked in
    `.github/workflows/android.yml`). Regenerating the wrapper means updating that
    checksum in the same commit, or CI fails before building.
+6. **Quads are normalized** (`QuadNorm`, 0..1 in raw-image space, after the page's
+   quarter-turn rotation). Detection, the live overlay, the crop editor and `index.json`
+   all use these coords — never raw pixels. The live overlay maps them through the
+   PreviewView FILL_CENTER scale/crop of the rotated analysis frame.
+   Rotation is *baked* into the rendered JPEG at render time, so PDF export
+   just reads rendered files.
+7. **EXIF orientation is applied at decode** (`ImageEnhancer.loadScaled`). CameraX
+   stores rotation in EXIF; skipping it makes portrait scans sideways. The raw file
+   persisted for a page is already EXIF-fixed.
+8. Feature concepts (live detection, non-destructive quad/tone edits) follow
+   OpenScanner/Genius Scan, but all code here is our own — OpenScanner is GPL-3.0,
+   do not copy its code into this repo.
 
 ## Where things are
 
@@ -85,6 +104,9 @@ app/src/main/java/com/zahid/scan/
   PdfCreator.kt        PdfDocument -> MediaStore Downloads/zScan (A4/Letter), preview bitmaps
   ScanSession.kt       page list (SnapshotStateList) backed by JPEGs in filesDir/pages
   XiaomiScanner.kt     HyperOS document-mode probing (explicit components, actions, capture fallback)
+  QuadGeometry.kt      normalized Pt/QuadNorm geometry + ordering/rotation (pure, unit-tested)
+  EdgeDetector.kt      OpenCV quad detection (Canny + Otsu fallback, scoring, sub-pixel refine)
+  PageEditorScreen.kt  crop-corner editor: drag quad, live preview, filter/tone/rotate/reorder
 app/src/main/res/       adaptive icon, colors, strings, theme
 app/src/test/           JVM unit tests (PdfPageSizeTest)
 BUILD_VERSION.txt       version name + version code (single source of truth)

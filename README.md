@@ -29,8 +29,13 @@ a stable key, so each new version installs as an update over the previous one.
 | Feature | Status |
 |---|---|
 | Camera scanning with a full-screen CameraX viewfinder | ✅ |
-| Automatic page-edge detection + perspective correction (OpenCV) | ✅ |
-| Enhancement modes: Original / Enhance (CLAHE) / B&W (adaptive threshold) | ✅ |
+| **Live** page-edge detection overlay on the preview (640px analysis stream) | ✅ |
+| Auto-capture when the detected page is steady and aligned (toggleable) | ✅ |
+| Automatic perspective correction (OpenCV quad detection + warp) | ✅ |
+| Manual crop editor — drag the corners, live warped preview, reset to detected quad | ✅ |
+| Enhancement modes: Original / Enhance (shadow flattening + CLAHE) / B&W (adaptive threshold) / Gray | ✅ |
+| Per-page tone: brightness, contrast, details (sharpening), rotation, reordering | ✅ |
+| Torch and rule-of-thirds grid toggles in the viewfinder | ✅ |
 | Import existing images from gallery | ✅ |
 | "Scan with zScan" share-sheet target for images | ✅ |
 | Multi-page PDF export to `Downloads/zScan` + share sheet | ✅ |
@@ -62,10 +67,14 @@ app/src/main/java/com/zahid/scan/
   CameraScanScreen.kt  # CameraX preview + capture + processing
   ImageEnhancer.kt     # OpenCV quad detection, warp, enhancement (with graceful fallback)
   PdfCreator.kt        # PdfDocument -> MediaStore Downloads/zScan
-  ScanSession.kt       # in-memory page list backed by JPEG files
+  ScanSession.kt       # page list + non-destructive edits, persisted (raw + rendered JPEGs)
   XiaomiScanner.kt     # best-effort HyperOS document-mode intent probing
+  QuadGeometry.kt      # normalized quad geometry (pure Kotlin, unit-tested)
+  EdgeDetector.kt      # OpenCV page detection: stills + live viewfinder frames
+  PageEditorScreen.kt  # crop editor: draggable corners, live preview, tone controls
 app/src/test/java/com/zahid/scan/
   PdfPageSizeTest.kt   # JVM unit tests (run by CI via testDebugUnitTest)
+  QuadGeometryTest.kt  # quad ordering/rotation/area math
 BUILD_VERSION.txt      # version name (line 1) + version code (line 2) — bump here
 signing/               # bundled public CI sideload key (see "Release signing")
 ```
