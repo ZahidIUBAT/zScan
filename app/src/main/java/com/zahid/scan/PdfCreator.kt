@@ -12,7 +12,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -26,6 +29,7 @@ enum class PdfPageSize(val label: String, val widthPt: Int, val heightPt: Int) {
 
 object PdfCreator {
 
+    private const val TAG = "zScan/PdfCreator"
     private const val MAX_OCR_WORDS_PER_PAGE = 2000
 
     /**
@@ -45,7 +49,8 @@ object PdfCreator {
         pageSize: PdfPageSize = PdfPageSize.A4,
         quality: Int = 85,
         ocr: Boolean = false,
-        docTitle: String? = null
+        docTitle: String? = null,
+        pdfA: Boolean = false
     ): Uri? {
         if (pageFiles.isEmpty()) return null
         val document = PdfDocument()
@@ -85,7 +90,26 @@ object PdfCreator {
             val safeTitle = docTitle?.replace(Regex("[^A-Za-z0-9 _-]"), "")?.trim()?.take(40)?.replace(' ', '_')
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val name = if (!safeTitle.isNullOrBlank()) "zScan_${safeTitle}_$stamp.pdf" else "zScan_$stamp.pdf"
-            return writePdf(context, document, name)
+            if (pdfA) {
+                // Buffer the document, upgrade it to PDF/A-1b with an appended
+                // incremental update (XMP + Info + sRGB OutputIntent), then
+                // publish. If the upgrade fails for any reason, fall back to
+                // the plain PDF bytes — a valid PDF beats no PDF.
+                val baos = ByteArrayOutputStream()
+                document.writeTo(baos)
+                val plainBytes = baos.toByteArray()
+                val upgraded = runCatching {
+                    PdfAWriter.upgrade(
+                        plainBytes,
+                        docTitle ?: "zScan document",
+                        System.currentTimeMillis(),
+                        PdfAWriter.SRGB_ICC_PROFILE
+                    )
+                }.onFailure { Log.w(TAG, "PDF/A upgrade failed; writing plain PDF", it) }.getOrNull()
+                    ?: plainBytes
+                return writePdf(context, name) { it.write(upgraded) }
+            }
+            return writePdf(context, name) { document.writeTo(it) }
         } catch (t: Throwable) {
             return null
         } finally {
@@ -124,7 +148,7 @@ object PdfCreator {
         }
     }
 
-    private fun writePdf(context: Context, document: PdfDocument, name: String): Uri? {
+    private fun writePdf(context: Context, name: String, writer: (OutputStream) -> Unit): Uri? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -134,7 +158,7 @@ object PdfCreator {
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
-            resolver.openOutputStream(uri)?.use { document.writeTo(it) } ?: return null
+            resolver.openOutputStream(uri)?.use(writer) ?: return null
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
@@ -143,7 +167,7 @@ object PdfCreator {
         val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir, "zScan")
         dir.mkdirs()
         val file = File(dir, name)
-        file.outputStream().use { document.writeTo(it) }
+        file.outputStream().use(writer)
         return Uri.fromFile(file)
     }
 

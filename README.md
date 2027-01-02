@@ -45,6 +45,7 @@ a stable key, so each new version installs as an update over the previous one.
 | Multiple named documents (library screen: new/open/rename/delete) | ✅ |
 | Ink annotations + signatures drawn on the page (black/red/blue pen) | ✅ in the page editor |
 | Export rendered pages as JPGs to `Pictures/zScan` | ✅ |
+| PDF/A-1b archival export (XMP metadata + sRGB OutputIntent) | ✅ toggleable |
 
 ## Why it doesn't just "use" the Xiaomi scanner
 
@@ -116,7 +117,7 @@ dispatch (with optional version overrides). Each run:
    run artifacts. On a `v*` tag, a second job attaches them to a GitHub Release.
 
 To publish a release: bump `BUILD_VERSION.txt`, then
-`git tag v0.3.0 && git push --tags`.
+`git tag v0.4.0 && git push --tags`.
 
 ### Release signing
 
@@ -159,4 +160,4 @@ Two options, in priority order:
 2. ~~Manual crop corner adjustment and page reorder~~ ✅
 3. ~~Per-page filter switching after capture~~ ✅
 4. ~~Multi-document sessions, filename templates~~ ✅
-5. Export to PDF/A
+5. ~~Export to PDF/A~~ ✅ (PDF/A-1b)

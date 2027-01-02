@@ -36,6 +36,11 @@ must not be any.
   + Bengali (`eng`/`ben` LSTM traineddata, from tessdata_fast) ship in assets
   and are initialized together (`eng+ben`). OCR is best-effort — failures never
   block PDF creation.
+- v0.4.0 adds **PDF/A-1b export**: `PdfAWriter` (pure JVM, unit-tested)
+  appends an incremental update to the `PdfDocument` output — XMP metadata
+  (`pdfaid:part=1`, conformance B, dc:title synced with the Info dict), Info
+  dictionary, and a GTS_PDFA1 OutputIntent with an embedded sRGB ICC profile.
+  Toggleable on the home screen; failures fall back to the plain PDF.
 - v0.3.0 adds: **multi-document sessions** — `DocumentsStore` (`documents.json`)
   manages named documents, each with its own `ScanSession` under
   `filesDir/docs/<id>/pages` (the legacy `filesDir/pages` layout migrates into
