@@ -33,9 +33,17 @@ must not be any.
 - OCR is implemented offline with Tesseract4Android 4.9.0 (OpenMP, via JitPack —
   see `settings.gradle.kts`): `OcrEngine` word boxes become an invisible text
   layer in `PdfCreator` when the **Searchable PDF (OCR)** toggle is on. English
-  (`eng.traineddata`, LSTM, from tessdata_fast) ships in assets; adding Bengali
-  later is one more traineddata file + language string. OCR is best-effort —
-  failures never block PDF creation.
+  + Bengali (`eng`/`ben` LSTM traineddata, from tessdata_fast) ship in assets
+  and are initialized together (`eng+ben`). OCR is best-effort — failures never
+  block PDF creation.
+- v0.3.0 adds: **multi-document sessions** — `DocumentsStore` (`documents.json`)
+  manages named documents, each with its own `ScanSession` under
+  `filesDir/docs/<id>/pages` (the legacy `filesDir/pages` layout migrates into
+  the `default` document on first run); **ink annotations + signatures** —
+  freehand strokes drawn over the editor preview, stored normalized in
+  `PageEdits.strokes` and burned into the rendered page by `ImageEnhancer`;
+  and **JPG export** — `PdfCreator.exportJpgs` copies rendered pages to
+  `Pictures/zScan`.
 
 ## Build
 

@@ -44,7 +44,8 @@ object PdfCreator {
         pageFiles: List<File>,
         pageSize: PdfPageSize = PdfPageSize.A4,
         quality: Int = 85,
-        ocr: Boolean = false
+        ocr: Boolean = false,
+        docTitle: String? = null
     ): Uri? {
         if (pageFiles.isEmpty()) return null
         val document = PdfDocument()
@@ -81,7 +82,9 @@ object PdfCreator {
                 bitmap.recycle()
             }
 
-            val name = "zScan_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".pdf"
+            val safeTitle = docTitle?.replace(Regex("[^A-Za-z0-9 _-]"), "")?.trim()?.take(40)?.replace(' ', '_')
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val name = if (!safeTitle.isNullOrBlank()) "zScan_${safeTitle}_$stamp.pdf" else "zScan_$stamp.pdf"
             return writePdf(context, document, name)
         } catch (t: Throwable) {
             return null
@@ -142,6 +145,52 @@ object PdfCreator {
         val file = File(dir, name)
         file.outputStream().use { document.writeTo(it) }
         return Uri.fromFile(file)
+    }
+
+    /**
+     * Copies rendered page JPEGs into Pictures/zScan (MediaStore on API 29+,
+     * app-specific external Pictures below that). Returns how many were saved.
+     */
+    fun exportJpgs(context: Context, pageFiles: List<File>, docTitle: String? = null): Int {
+        if (pageFiles.isEmpty()) return 0
+        val safeTitle = docTitle?.replace(Regex("[^A-Za-z0-9 _-]"), "")?.trim()?.take(40)?.replace(' ', '_')
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val prefix = if (!safeTitle.isNullOrBlank()) "zScan_${safeTitle}_$stamp" else "zScan_$stamp"
+        var saved = 0
+        pageFiles.forEachIndexed { index, file ->
+            if (!file.isFile) return@forEachIndexed
+            val name = "${prefix}_p${index + 1}.jpg"
+            val ok = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/zScan")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: return@runCatching false
+                    val written = resolver.openOutputStream(uri)?.use { out ->
+                        file.inputStream().use { it.copyTo(out) }
+                    } ?: 0
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    written > 0
+                } else {
+                    val dir = File(
+                        context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir,
+                        "zScan"
+                    )
+                    dir.mkdirs()
+                    file.copyTo(File(dir, name), overwrite = true)
+                    true
+                }
+            }.getOrDefault(false)
+            if (ok) saved++
+        }
+        return saved
     }
 
     /** Convenience for reading a page back into a bitmap for previews/thumbnails. */

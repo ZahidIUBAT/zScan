@@ -41,7 +41,10 @@ a stable key, so each new version installs as an update over the previous one.
 | Multi-page PDF export to `Downloads/zScan` + share sheet | ✅ |
 | A4 / Letter page size | ✅ |
 | Experimental "Xiaomi mode" button (probes HyperOS camera for document-scan entry points) | ✅ best-effort |
-| OCR (offline Tesseract) with searchable PDF text layer | ✅ toggleable, on the Create-PDF screen |
+| OCR (offline Tesseract, English + Bengali) with searchable PDF text layer | ✅ toggleable, on the Create-PDF screen |
+| Multiple named documents (library screen: new/open/rename/delete) | ✅ |
+| Ink annotations + signatures drawn on the page (black/red/blue pen) | ✅ in the page editor |
+| Export rendered pages as JPGs to `Pictures/zScan` | ✅ |
 
 ## Why it doesn't just "use" the Xiaomi scanner
 
@@ -113,7 +116,7 @@ dispatch (with optional version overrides). Each run:
    run artifacts. On a `v*` tag, a second job attaches them to a GitHub Release.
 
 To publish a release: bump `BUILD_VERSION.txt`, then
-`git tag v0.2.0 && git push --tags`.
+`git tag v0.3.0 && git push --tags`.
 
 ### Release signing
 
@@ -152,7 +155,8 @@ Two options, in priority order:
 
 ## Roadmap
 
-1. OCR (Tesseract4Android, fully offline, no GMS) + searchable PDF text layer
-2. Manual crop corner adjustment and page reorder
-3. Per-page filter switching after capture
-4. Export to PDF/A, multi-document sessions, filename templates
+1. ~~OCR (Tesseract4Android, fully offline, no GMS) + searchable PDF text layer~~ ✅ (English + Bengali)
+2. ~~Manual crop corner adjustment and page reorder~~ ✅
+3. ~~Per-page filter switching after capture~~ ✅
+4. ~~Multi-document sessions, filename templates~~ ✅
+5. Export to PDF/A

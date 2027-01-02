@@ -150,8 +150,8 @@ object ImageEnhancer {
         val canvas = Canvas(out)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            cap = Paint.Cap.ROUND
-            join = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
         }
         val minDim = min(out.width, out.height).coerceAtLeast(1).toFloat()
         for (stroke in strokes) {

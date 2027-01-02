@@ -60,12 +60,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private enum class Screen { HOME, CAMERA }
+private enum class Screen { HOME, CAMERA, DOCUMENTS }
 
 @Composable
 fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
     val context = LocalContext.current
-    val session = remember { ScanSession(context) }
+    val store = remember { DocumentsStore(context) }
+    val session = store.currentSession()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
@@ -142,6 +143,12 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
                     }
                 )
 
+                screen == Screen.DOCUMENTS -> DocumentsScreen(
+                    store = store,
+                    onOpenDocument = { screen = Screen.HOME },
+                    onBack = { screen = Screen.HOME }
+                )
+
                 screen == Screen.CAMERA -> CameraScanScreen(
                     session = session,
                     enhanceMode = enhanceMode,
@@ -156,6 +163,8 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
 
                 else -> HomeScreen(
                     pages = session.pages,
+                    docTitle = store.currentDocument().title,
+                    onOpenDocuments = { screen = Screen.DOCUMENTS },
                     processing = processing,
                     pageSize = pageSize,
                     onPageSizeChange = { pageSize = it },
@@ -190,7 +199,11 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
                             processing = true
                             val files = session.pages.map { it.renderedFile }
                             val uri = withContext(Dispatchers.IO) {
-                                PdfCreator.create(context, files, pageSize, ocr = ocrEnabled)
+                                PdfCreator.create(
+                                    context, files, pageSize,
+                                    ocr = ocrEnabled,
+                                    docTitle = store.currentDocument().title
+                                )
                             }
                             processing = false
                             if (uri == null) {
@@ -203,6 +216,20 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
                                 sharePdf(context, uri)
                             }
                         }
+                    },
+                    onExportJpg = {
+                        scope.launch {
+                            processing = true
+                            val files = session.pages.map { it.renderedFile }
+                            val saved = withContext(Dispatchers.IO) {
+                                PdfCreator.exportJpgs(context, files, store.currentDocument().title)
+                            }
+                            processing = false
+                            snackbar.showSnackbar(
+                                if (saved > 0) "Saved $saved JPG(s) to Pictures/zScan"
+                                else "JPG export failed"
+                            )
+                        }
                     }
                 )
             }
@@ -213,6 +240,8 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
 @Composable
 private fun HomeScreen(
     pages: List<ScanPage>,
+    docTitle: String,
+    onOpenDocuments: () -> Unit,
     processing: Boolean,
     pageSize: PdfPageSize,
     onPageSizeChange: (PdfPageSize) -> Unit,
@@ -224,7 +253,8 @@ private fun HomeScreen(
     onOpenPage: (ScanPage) -> Unit,
     onDelete: (ScanPage) -> Unit,
     onClearAll: () -> Unit,
-    onCreatePdf: () -> Unit
+    onCreatePdf: () -> Unit,
+    onExportJpg: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(24.dp))
@@ -234,6 +264,14 @@ private fun HomeScreen(
             fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onOpenDocuments,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("📁 $docTitle  ›  Documents", fontSize = 14.sp)
+        }
         Spacer(Modifier.height(20.dp))
 
         Button(
@@ -332,6 +370,13 @@ private fun HomeScreen(
                 }
             )
         }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onExportJpg,
+            enabled = pages.isNotEmpty() && !processing,
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) { Text("Save pages as JPG") }
         Spacer(Modifier.height(20.dp))
     }
 }

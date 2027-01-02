@@ -3,6 +3,7 @@ package com.zahid.scan
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -44,6 +45,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -94,6 +97,14 @@ fun PageEditorScreen(
     var contrast by remember(pageId) { mutableStateOf(page.edits.contrast) }
     var details by remember(pageId) { mutableStateOf(page.edits.details) }
     var applying by remember { mutableStateOf(false) }
+
+    // Ink annotations / signature, drawn over the rendered preview and stored
+    // normalized to the rendered page (see InkStroke). Burned in at render.
+    var strokes by remember(pageId) { mutableStateOf(page.edits.strokes) }
+    var drawMode by remember(pageId) { mutableStateOf(false) }
+    var inkColorArgb by remember { mutableStateOf(0xFF111111.toInt()) }
+    var activeStroke by remember { mutableStateOf<List<Pt>?>(null) }
+    fun inkWidthFrac(): Float = if (inkColorArgb == 0xFF111111.toInt()) 0.0045f else 0.006f
 
     // Bitmaps produced for display/preview; recycled together on dispose so a
     // recycled bitmap is never handed to Compose mid-frame.
@@ -169,6 +180,78 @@ fun PageEditorScreen(
             if (bmp == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
+                }
+            } else if (drawMode) {
+                val preview = previewBitmap
+                if (preview == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else {
+                    Image(
+                        bitmap = preview.asImageBitmap(),
+                        contentDescription = "Page preview — draw to annotate",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit
+                    )
+                    val pAspect = preview.width.toFloat() / preview.height.coerceAtLeast(1)
+                    val boxAspect2 = containerW / containerH
+                    val fitScale2 = if (pAspect > boxAspect2) containerW / preview.width else containerH / preview.height
+                    val drawnW2 = preview.width * fitScale2
+                    val drawnH2 = preview.height * fitScale2
+                    val ox2 = (containerW - drawnW2) / 2f
+                    val oy2 = (containerH - drawnH2) / 2f
+                    fun toNorm(offset: Offset): Pt = Pt(
+                        ((offset.x - ox2) / drawnW2).coerceIn(0f, 1f),
+                        ((offset.y - oy2) / drawnH2).coerceIn(0f, 1f)
+                    )
+                    Canvas(Modifier.fillMaxSize()) {
+                        val minDimPx = minOf(drawnW2, drawnH2)
+                        fun drawStroke(points: List<Pt>, colorArgb: Int, widthFrac: Float) {
+                            if (points.isEmpty()) return
+                            val paintColor = Color(colorArgb)
+                            val w = (widthFrac * minDimPx).coerceAtLeast(1.5f)
+                            if (points.size == 1) {
+                                drawCircle(
+                                    paintColor,
+                                    radius = w / 2f,
+                                    center = Offset(ox2 + points[0].x * drawnW2, oy2 + points[0].y * drawnH2)
+                                )
+                            } else {
+                                val path = Path().apply {
+                                    moveTo(ox2 + points[0].x * drawnW2, oy2 + points[0].y * drawnH2)
+                                    points.drop(1).forEach { lineTo(ox2 + it.x * drawnW2, oy2 + it.y * drawnH2) }
+                                }
+                                drawPath(
+                                    path, paintColor,
+                                    style = Stroke(width = w, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
+                        }
+                        strokes.forEach { drawStroke(it.points, it.colorArgb, it.widthFrac) }
+                        activeStroke?.let { drawStroke(it, inkColorArgb, inkWidthFrac()) }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(drawnW2.roundToInt(), drawnH2.roundToInt(), inkColorArgb) {
+                                detectDragGestures(
+                                    onDragStart = { offset -> activeStroke = listOf(toNorm(offset)) },
+                                    onDragEnd = {
+                                        val cur = activeStroke
+                                        if (!cur.isNullOrEmpty()) {
+                                            strokes = strokes + InkStroke(cur, inkColorArgb, inkWidthFrac())
+                                        }
+                                        activeStroke = null
+                                    },
+                                    onDragCancel = { activeStroke = null }
+                                ) { change, _ ->
+                                    change.consume()
+                                    val cur = activeStroke ?: return@detectDragGestures
+                                    activeStroke = cur + toNorm(change.position)
+                                }
+                            }
+                    )
                 }
             } else {
                 Image(
@@ -275,6 +358,9 @@ fun PageEditorScreen(
                 onClick = {
                     turns = (turns + 1) % 4
                     quad = quad.rotatedQuarterCw()
+                    strokes = strokes.map { s ->
+                        s.copy(points = s.points.map { Pt(1f - it.y, it.x) })
+                    }
                 },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
@@ -304,6 +390,73 @@ fun PageEditorScreen(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF8A80))
             ) { Text("Delete", fontSize = 13.sp) }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // ------------------------------ ink (annotate / sign)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            OutlinedButton(
+                onClick = {
+                    drawMode = !drawMode
+                    activeStroke = null
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = if (drawMode) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    containerColor = if (drawMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    else Color.Transparent
+                )
+            ) { Text(if (drawMode) "✎ Drawing…" else "✎ Annotate", fontSize = 13.sp) }
+            OutlinedButton(
+                onClick = {
+                    inkColorArgb = 0xFF111111.toInt()
+                    drawMode = true
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) { Text("✍ Sign", fontSize = 13.sp) }
+            if (strokes.isNotEmpty()) {
+                Text(
+                    "${strokes.size} ink",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (drawMode) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                listOf(0xFF111111.toInt(), 0xFFD32F2F.toInt(), 0xFF1565C0.toInt()).forEach { argb ->
+                    val selected = argb == inkColorArgb
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(argb))
+                            .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.6f), CircleShape)
+                            .clickable { inkColorArgb = argb }
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = {
+                    if (strokes.isNotEmpty()) strokes = strokes.dropLast(1)
+                }) { Text("Undo") }
+                TextButton(
+                    onClick = { strokes = emptyList() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFF8A80))
+                ) { Text("Clear ink") }
+            }
         }
 
         Spacer(Modifier.height(10.dp))
@@ -363,7 +516,8 @@ fun PageEditorScreen(
                             filter = filter,
                             brightness = brightness,
                             contrast = contrast,
-                            details = details
+                            details = details,
+                            strokes = strokes
                         )
                     )
                     applying = false

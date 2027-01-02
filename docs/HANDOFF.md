@@ -61,7 +61,14 @@ non-destructive per-page edits (quad/rotation/filter/brightness/contrast/details
 persisted across restarts, shadow-flattening quality enhancement, EXIF-fixed decoding,
 and offline OCR (Tesseract4Android, `eng` LSTM bundled) producing searchable PDFs.
 
-Not implemented: PDF/A, multi-document sessions, Bengali OCR data, annotations/signatures.
+v0.3.0 completes the remaining feature list: multi-document sessions (named
+documents under `filesDir/docs/<id>/`, legacy layout auto-migrated), ink
+annotations + signatures in the editor (strokes normalized to the rendered
+page, burned in at render), Bengali OCR (`ben.traineddata` bundled,
+initialized as `eng+ben`), and JPG export to `Pictures/zScan`. The PDF file
+name now embeds the sanitized document title.
+
+Not implemented: PDF/A.
 
 ## 4. How to build
 
