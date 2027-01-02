@@ -81,7 +81,8 @@ class PdfAWriterTest {
     fun iccStreamEmbeddedWithCorrectLength() {
         val result = upgrade(syntheticPdf())
         val icc = PdfAWriter.SRGB_ICC_PROFILE
-        assertEquals(588, icc.size)
+        // ICC v2.1 profile hand-built for the PDF/A-1 version<3.0 rule (6.2.2)
+        assertEquals(1016, icc.size)
         assertTrue(result.contains("/N 3 /Alternate /DeviceRGB /Length ${icc.size}"))
         assertTrue(result.contains(String(icc, Charsets.ISO_8859_1)))
     }

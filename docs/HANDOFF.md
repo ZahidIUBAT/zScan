@@ -77,7 +77,13 @@ embedded OCR font) already satisfies the content rules. Formal validation is
 automated in CI: `.github/workflows/pdfa-validation.yml` runs veraPDF 1.30.4
 (flavour 1b) on a sample upgraded by the app's own `PdfAWriter` from the
 fixture in `app/src/test/resources/pdfa-base.pdf` (regenerate with
-`tools/make-pdfa-fixture.py`).
+`tools/make-pdfa-fixture.py`). The first veraPDF run (0.4.1 fixes) caught
+three issues: PDF/A-1 requires the OutputIntent ICC profile to be version
+< 3.0, so the embedded profile is now a hand-built ICC v2.1 sRGB profile
+(1016 bytes, colorimetrically identical to the lcms v4 one); Info
+`/Creator` must be mirrored by XMP `xmp:CreatorTool`; and stream framing
+needs an EOL before `endstream` (rule 6.1.7 — Skia complies, the ReportLab
+test fixture originally did not and is now normalized by the generator).
 
 That completes the roadmap: nothing from it remains unimplemented.
 

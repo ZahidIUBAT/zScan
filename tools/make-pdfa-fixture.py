@@ -7,10 +7,14 @@ subset TrueType font. It is the *base* PDF fed to PdfAWriter in
 PdfAWriterTest, which writes the upgraded sample that CI validates with
 veraPDF (see .github/workflows/pdfa-validation.yml).
 
-Requires: reportlab + Pillow (pip), and a DejaVuSans.ttf (Debian/Ubuntu:
-fonts-dejavu-core). ReportLab writes a %PDF-1.3 header; we patch the same-
-length version string to 1.4 (all offsets stay valid) because Skia — and
-PDF/A-1 — use 1.4.
+Requires: reportlab + Pillow + pikepdf (pip), and a DejaVuSans.ttf
+(Debian/Ubuntu: fonts-dejavu-core). ReportLab writes a %PDF-1.3 header; we
+patch the same-length version string to 1.4 (all offsets stay valid) because
+Skia — and PDF/A-1 — use 1.4. ReportLab also writes stream data immediately
+followed by `endstream` with no preceding EOL, which veraPDF flags under
+PDF/A-1 rule 6.1.7 (Skia does emit the EOL), so we finish with a pikepdf/qpdf
+pass that rewrites every stream with compliant framing while keeping the
+classic xref table layout PdfAWriter expects.
 """
 import io
 import os
@@ -67,10 +71,26 @@ def main() -> None:
     assert raw[:9] == b"%PDF-1.3\n", raw[:9]
     raw[:9] = b"%PDF-1.4\n"  # same length: xref offsets stay valid
 
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "wb") as fh:
+    # Normalize stream framing (EOL before endstream) via pikepdf/qpdf.
+    # Writing each stream back marks it modified so qpdf rewrites its framing
+    # instead of copying ReportLab's non-compliant bytes verbatim.
+    import pikepdf
+
+    with open("/tmp/zscan-fixture-14.pdf", "wb") as fh:
         fh.write(bytes(raw))
-    print(f"wrote {OUT} ({len(raw)} bytes)")
+    pdf = pikepdf.open("/tmp/zscan-fixture-14.pdf")
+    for obj in pdf.objects:
+        if isinstance(obj, pikepdf.Stream):
+            obj.write(obj.read_raw_bytes(), filter=obj.get("/Filter"))
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    pdf.save(OUT, compress_streams=False,
+             object_stream_mode=pikepdf.ObjectStreamMode.disable)
+    size = os.path.getsize(OUT)
+    with open(OUT, "rb") as fh:
+        head = fh.read()
+    assert head[:9] == b"%PDF-1.4\n", head[:9]
+    assert b"\nxref\n" in head, "fixture must keep a classic xref table"
+    print(f"wrote {OUT} ({size} bytes)")
 
 
 if __name__ == "__main__":

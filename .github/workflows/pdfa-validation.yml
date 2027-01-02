@@ -152,19 +152,15 @@ jobs:
             echo
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          grep -E "FAIL|ERROR|Exception" verapdf-report.txt | head -30 | \
+          grep -E 'status="failed"|isCompliant="false"' verapdf-report.txt | head -30 | \
             while IFS= read -r line; do echo "::error::$line"; done || true
           failed=0
-          if [[ $code -ne 0 ]]; then
-            echo "::error::veraPDF exited with code $code"
+          if grep -q 'isCompliant="false"' verapdf-report.txt; then
+            echo "::error::veraPDF reports pdfa-sample.pdf is NOT compliant with PDF/A-1b"
             failed=1
           fi
-          if grep -q ": FAIL" verapdf-report.txt; then
-            echo "::error::veraPDF reported FAIL for pdfa-sample.pdf"
-            failed=1
-          fi
-          if ! grep -q ": PASS" verapdf-report.txt; then
-            echo "::error::veraPDF report does not contain a PASS result for the sample"
+          if ! grep -q 'isCompliant="true"' verapdf-report.txt; then
+            echo "::error::veraPDF report does not confirm compliance (isCompliant=true missing; veraPDF exit=$code)"
             failed=1
           fi
           exit $failed
