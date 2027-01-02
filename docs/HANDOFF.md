@@ -54,7 +54,14 @@ Implemented:
 - "Xiaomi mode" button: probes explicit components, then document-scan actions, then plain stock
   capture — reports "not available" instead of crashing
 
-Not implemented: OCR, manual crop adjustment, page reorder, post-capture filter changes, PDF/A.
+Since refined to v0.2.0 (Genius-Scan-style, inspired by OpenScanner's feature set but
+implemented independently — that project is GPL-3.0): live edge-detection overlay with
+stability-based auto-capture, draggable-corner crop editor with live warped preview,
+non-destructive per-page edits (quad/rotation/filter/brightness/contrast/details)
+persisted across restarts, shadow-flattening quality enhancement, EXIF-fixed decoding,
+and offline OCR (Tesseract4Android, `eng` LSTM bundled) producing searchable PDFs.
+
+Not implemented: PDF/A, multi-document sessions, Bengali OCR data, annotations/signatures.
 
 ## 4. How to build
 
