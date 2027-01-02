@@ -68,7 +68,15 @@ page, burned in at render), Bengali OCR (`ben.traineddata` bundled,
 initialized as `eng+ben`), and JPG export to `Pictures/zScan`. The PDF file
 name now embeds the sanitized document title.
 
-Not implemented: PDF/A.
+v0.4.0 adds the last roadmap item, PDF/A-1b export: `PdfAWriter` appends an
+incremental update to the PdfDocument bytes with XMP metadata
+(`pdfaid:part=1`, conformance B), a synced Info dictionary, and a sRGB
+OutputIntent (embedded ICC profile). The upgrade is structural — it cannot
+fix non-embedded resources — but PdfDocument's output (JPEG images, subset
+embedded OCR font) already satisfies the content rules; run veraPDF on a
+sample export to confirm full conformance before claiming it formally.
+
+That completes the roadmap: nothing from it remains unimplemented.
 
 ## 4. How to build
 

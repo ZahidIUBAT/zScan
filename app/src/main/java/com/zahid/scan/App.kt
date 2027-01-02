@@ -76,6 +76,7 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
     var pageSize by remember { mutableStateOf(PdfPageSize.A4) }
     var enhanceMode by remember { mutableStateOf(EnhanceMode.ENHANCED) }
     var ocrEnabled by remember { mutableStateOf(true) }
+    var pdfAEnabled by remember { mutableStateOf(false) }
 
     suspend fun importUris(uris: List<Uri>) {
         var added = 0
@@ -170,6 +171,8 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
                     onPageSizeChange = { pageSize = it },
                     ocrEnabled = ocrEnabled,
                     onOcrChange = { ocrEnabled = it },
+                    pdfAEnabled = pdfAEnabled,
+                    onPdfAChange = { pdfAEnabled = it },
                     onScan = { screen = Screen.CAMERA },
                     onImport = { importLauncher.launch("image/*") },
                     onXiaomi = {
@@ -202,6 +205,7 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
                                 PdfCreator.create(
                                     context, files, pageSize,
                                     ocr = ocrEnabled,
+                                    pdfA = pdfAEnabled,
                                     docTitle = store.currentDocument().title
                                 )
                             }
@@ -210,7 +214,8 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
                                 snackbar.showSnackbar("PDF creation failed")
                             } else {
                                 snackbar.showSnackbar(
-                                    if (ocrEnabled) "Searchable PDF saved to Downloads/zScan"
+                                    if (pdfAEnabled) "PDF/A-1b saved to Downloads/zScan"
+                                    else if (ocrEnabled) "Searchable PDF saved to Downloads/zScan"
                                     else "PDF saved to Downloads/zScan"
                                 )
                                 sharePdf(context, uri)
@@ -247,6 +252,8 @@ private fun HomeScreen(
     onPageSizeChange: (PdfPageSize) -> Unit,
     ocrEnabled: Boolean,
     onOcrChange: (Boolean) -> Unit,
+    pdfAEnabled: Boolean,
+    onPdfAChange: (Boolean) -> Unit,
     onScan: () -> Unit,
     onImport: () -> Unit,
     onXiaomi: () -> Unit,
@@ -354,6 +361,11 @@ private fun HomeScreen(
             Text("Searchable PDF (OCR)", fontSize = 14.sp)
             Spacer(Modifier.weight(1f))
             Switch(checked = ocrEnabled, onCheckedChange = onOcrChange)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("PDF/A-1b archival", fontSize = 14.sp)
+            Spacer(Modifier.weight(1f))
+            Switch(checked = pdfAEnabled, onCheckedChange = onPdfAChange)
         }
         Spacer(Modifier.height(10.dp))
         Button(
