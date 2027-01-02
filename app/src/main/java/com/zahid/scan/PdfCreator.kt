@@ -3,8 +3,10 @@ package com.zahid.scan
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Build
@@ -24,16 +26,25 @@ enum class PdfPageSize(val label: String, val widthPt: Int, val heightPt: Int) {
 
 object PdfCreator {
 
+    private const val MAX_OCR_WORDS_PER_PAGE = 2000
+
     /**
      * Builds a multi-page PDF from the given page images and publishes it to
      * Downloads/zScan on Android 10+, or to app-specific Documents on older versions.
      * Returns the Uri of the finished PDF, or null on failure.
+     *
+     * With [ocr] enabled, each page is also run through [OcrEngine] and its
+     * words are drawn as an (effectively invisible) text layer over the page
+     * image, making the PDF searchable/selectable. OCR is best-effort: a page
+     * whose recognition fails simply gets no text layer. Must be called from a
+     * background thread — recognition takes seconds per page.
      */
     fun create(
         context: Context,
         pageFiles: List<File>,
         pageSize: PdfPageSize = PdfPageSize.A4,
-        quality: Int = 85
+        quality: Int = 85,
+        ocr: Boolean = false
     ): Uri? {
         if (pageFiles.isEmpty()) return null
         val document = PdfDocument()
@@ -62,6 +73,10 @@ object PdfCreator {
                     android.graphics.RectF(left, top, left + drawW, top + drawH),
                     paint
                 )
+                if (ocr) {
+                    val words = OcrEngine.recognize(context, bitmap)
+                    drawTextLayer(canvas, words, left, top, scale)
+                }
                 document.finishPage(page)
                 bitmap.recycle()
             }
@@ -72,6 +87,37 @@ object PdfCreator {
             return null
         } finally {
             document.close()
+        }
+    }
+
+    /**
+     * Draws recognized words over the page image at their OCR positions, in
+     * near-transparent white (alpha 1): invisible to the eye, but emitted by
+     * PdfDocument as real text, so the PDF stays searchable and copyable.
+     * [originX]/[originY]/[scale] map bitmap pixels to PDF points — the same
+     * transform used to draw the bitmap.
+     */
+    private fun drawTextLayer(
+        canvas: Canvas,
+        words: List<OcrEngine.Word>,
+        originX: Float,
+        originY: Float,
+        scale: Float
+    ) {
+        if (words.isEmpty()) return
+        val textPaint = Paint().apply {
+            color = Color.WHITE
+            alpha = 1 // effectively invisible, still emitted as PDF text
+            typeface = Typeface.DEFAULT
+            isAntiAlias = false
+        }
+        for (word in words.take(MAX_OCR_WORDS_PER_PAGE)) {
+            val heightPt = (word.bottom - word.top) * scale
+            if (heightPt < 2f) continue
+            textPaint.textSize = heightPt * 0.92f
+            val x = originX + word.left * scale
+            val baseline = originY + word.bottom * scale
+            runCatching { canvas.drawText(word.text, x, baseline, textPaint) }
         }
     }
 

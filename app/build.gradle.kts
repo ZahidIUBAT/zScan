@@ -115,6 +115,9 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     implementation(libs.opencv)
+    // Offline OCR (Tesseract 5, OpenMP variant for multi-core phones).
+    // Via JitPack — see settings.gradle.kts. Language data ships in assets.
+    implementation("cz.adaptech.tesseract4android:tesseract4android-openmp:4.9.0")
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.androidx.ui.tooling)
     // Plain JUnit for the JVM unit tests — nothing there touches Android, so no

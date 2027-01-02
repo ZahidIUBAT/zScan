@@ -30,7 +30,12 @@ must not be any.
   enhancement (`ImageEnhancer`). Pages are **non-destructive**: a raw capture is kept
   (`<id>_raw.jpg`) and the rendered JPEG is re-created from raw + edits on every change;
   edits persist in `filesDir/pages/index.json` and survive process death.
-- OCR is **not** implemented yet (see roadmap).
+- OCR is implemented offline with Tesseract4Android 4.9.0 (OpenMP, via JitPack —
+  see `settings.gradle.kts`): `OcrEngine` word boxes become an invisible text
+  layer in `PdfCreator` when the **Searchable PDF (OCR)** toggle is on. English
+  (`eng.traineddata`, LSTM, from tessdata_fast) ships in assets; adding Bengali
+  later is one more traineddata file + language string. OCR is best-effort —
+  failures never block PDF creation.
 
 ## Build
 

@@ -41,7 +41,7 @@ a stable key, so each new version installs as an update over the previous one.
 | Multi-page PDF export to `Downloads/zScan` + share sheet | ✅ |
 | A4 / Letter page size | ✅ |
 | Experimental "Xiaomi mode" button (probes HyperOS camera for document-scan entry points) | ✅ best-effort |
-| OCR / searchable PDF | 🔜 planned |
+| OCR (offline Tesseract) with searchable PDF text layer | ✅ toggleable, on the Create-PDF screen |
 
 ## Why it doesn't just "use" the Xiaomi scanner
 

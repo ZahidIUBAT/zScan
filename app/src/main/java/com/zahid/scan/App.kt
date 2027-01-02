@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,6 +74,7 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
     var processing by remember { mutableStateOf(false) }
     var pageSize by remember { mutableStateOf(PdfPageSize.A4) }
     var enhanceMode by remember { mutableStateOf(EnhanceMode.ENHANCED) }
+    var ocrEnabled by remember { mutableStateOf(true) }
 
     suspend fun importUris(uris: List<Uri>) {
         var added = 0
@@ -157,6 +159,8 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
                     processing = processing,
                     pageSize = pageSize,
                     onPageSizeChange = { pageSize = it },
+                    ocrEnabled = ocrEnabled,
+                    onOcrChange = { ocrEnabled = it },
                     onScan = { screen = Screen.CAMERA },
                     onImport = { importLauncher.launch("image/*") },
                     onXiaomi = {
@@ -186,13 +190,16 @@ fun ZScanApp(startWithUris: List<Uri> = emptyList()) {
                             processing = true
                             val files = session.pages.map { it.renderedFile }
                             val uri = withContext(Dispatchers.IO) {
-                                PdfCreator.create(context, files, pageSize)
+                                PdfCreator.create(context, files, pageSize, ocr = ocrEnabled)
                             }
                             processing = false
                             if (uri == null) {
                                 snackbar.showSnackbar("PDF creation failed")
                             } else {
-                                snackbar.showSnackbar("PDF saved to Downloads/zScan")
+                                snackbar.showSnackbar(
+                                    if (ocrEnabled) "Searchable PDF saved to Downloads/zScan"
+                                    else "PDF saved to Downloads/zScan"
+                                )
                                 sharePdf(context, uri)
                             }
                         }
@@ -209,6 +216,8 @@ private fun HomeScreen(
     processing: Boolean,
     pageSize: PdfPageSize,
     onPageSizeChange: (PdfPageSize) -> Unit,
+    ocrEnabled: Boolean,
+    onOcrChange: (Boolean) -> Unit,
     onScan: () -> Unit,
     onImport: () -> Unit,
     onXiaomi: () -> Unit,
@@ -302,13 +311,27 @@ private fun HomeScreen(
                 ) { Text(if (selected) "● ${size.label}" else size.label, fontSize = 13.sp) }
             }
         }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Searchable PDF (OCR)", fontSize = 14.sp)
+            Spacer(Modifier.weight(1f))
+            Switch(checked = ocrEnabled, onCheckedChange = onOcrChange)
+        }
         Spacer(Modifier.height(10.dp))
         Button(
             onClick = onCreatePdf,
             enabled = pages.isNotEmpty() && !processing,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(14.dp)
-        ) { Text(if (processing) "Working…" else "Create PDF") }
+        ) {
+            Text(
+                when {
+                    processing && ocrEnabled -> "Working… (OCR takes a few seconds/page)"
+                    processing -> "Working…"
+                    else -> "Create PDF"
+                }
+            )
+        }
         Spacer(Modifier.height(20.dp))
     }
 }

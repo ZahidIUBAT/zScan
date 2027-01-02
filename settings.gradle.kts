@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Tesseract4Android (cz.adaptech) is published via JitPack.
+        maven { url = uri("https://jitpack.io") }
     }
 }
 rootProject.name = "zScan"
