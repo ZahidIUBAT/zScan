@@ -29,14 +29,18 @@ import java.util.UUID
 object PdfAWriter {
 
     /**
-     * sRGB IEC61966-2.1 matrix profile (ICC v4.2.0, 588 bytes, generated with
-     * LittleCMS and its profile ID recomputed after the version patch), used
-     * as the PDF/A OutputIntent profile so DeviceRGB page content has a
-     * defined output condition.
+     * sRGB IEC61966-2.1 matrix profile at **ICC v2.1.0** (1016 bytes,
+     * hand-built: D50-adapted sRGB colorants, TRC sampled from the sRGB
+     * EOTF, MD5 profile ID computed per spec). PDF/A-1's OutputIntent rule
+     * requires an ICC profile with version < 3.0 -- ISO 19005-1 predates
+     * ICC v4, and veraPDF enforces exactly that (a v4.2 profile fails
+     * clause 6.2.2; found via the CI validation workflow). Verified with
+     * LittleCMS (loads; transforms identically to the lcms-built profile)
+     * and veraPDF 1.30.4 flavour 1b.
      */
     val SRGB_ICC_PROFILE: ByteArray by lazy {
         Base64.getDecoder().decode(
-            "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"
+            "AAAD+HpTY24CEAAAbW50clJHQiBYWVogB+sAAQACABMAAAAAYWNzcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y16U2NuTOUJDmIEsWeX+m0UcegEwwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJZGVzYwAAAPAAAABsY3BydAAAAVwAAABAd3RwdAAAAZwAAAAUclhZWgAAAbAAAAAUZ1hZWgAAAcQAAAAUYlhZWgAAAdgAAAAUclRSQwAAAewAAAIMZ1RSQwAAAewAAAIMYlRSQwAAAewAAAIMZGVzYwAAAAAAAAASc1JHQiBJRUM2MTk2Ni0yLjEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAdGV4dAAAAABDb3B5cmlnaHQgKGMpIDIwMjYgelNjYW4gY29udHJpYnV0b3JzLiBGcmVlIHByb2ZpbGUuAAAAAFhZWiAAAAAAAAD21gABAAAAANMtWFlaIAAAAAAAAG+gAAA49QAAA5BYWVogAAAAAAAAYpcAALeHAAAY2VhZWiAAAAAAAAAknwAAD4QAALbDY3VydgAAAAAAAAEAAAAAFAAoADwAUABjAHcAiwCfALMAxwDbAPEBCAEgATkBVAFvAYwBqwHKAesCDgIyAlcCfQKlAs4C+QMlA1MDggOzA+UEGARNBIQEvAT2BTIFbwWtBe0GLwZzBrgG/gdHB5EH3QgqCHoIygkdCXIJyAogCnkK1QsyC5EL8gxVDLoNIA2IDfIOXg7MDzwPrhAhEJcRDhGIEgMSgBMAE4EUBBSJFRAVmhYlFrIXQRfTGGYY+xmTGiwayBtmHAYcpx1MHfIemh9EH/EgoCFQIgQiuSNwJCok5SWjJmQnJifrKLEpeypGKxQr4yy2LYouYS86MBUw8jHSMrQzmTSANWk2VTdCODM5JToaOxI8Cz0HPgY/B0AKQRBCGEMjRDBFP0ZRR2VIfEmVSrFLz0zwThNPOVBhUYxSuVPpVRtWUFeHWMFZ/ls9XH5dwl8JYFJhnmLtZD5lkWboaEBpnGr6bFttvm8kcI1x+HNmdNd2SnfAeTl6tHwyfbN/N4C9gkaD0YVfhvCIhIobi7SNUI7vkJCSNZPclYaXMpjimpScSZ4Bn7uheaM5pPymwqiLqlasJa32r8qxobN7tVe3N7kZuv+8577SwMDCscSlxpzIlcqSzJHOlNCZ0qHUrda72Mza4Nz33xHhLuNO5XHnl+nA6+zuG/BN8oL0uvb1+TP7dP24//8="
         )
     }
 
@@ -223,6 +227,7 @@ object PdfAWriter {
             "<xmp:CreateDate>$iso</xmp:CreateDate>" +
             "<xmp:ModifyDate>$iso</xmp:ModifyDate>" +
             "<xmp:MetadataDate>$iso</xmp:MetadataDate>" +
+            "<xmp:CreatorTool>zScan</xmp:CreatorTool>" +
             "<xmpMM:DocumentID>$docId</xmpMM:DocumentID>" +
             "<pdf:Producer>zScan</pdf:Producer>" +
             "<pdfaid:part>1</pdfaid:part>" +

@@ -5,6 +5,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.File
 
 class PdfAWriterTest {
 
@@ -80,7 +81,8 @@ class PdfAWriterTest {
     fun iccStreamEmbeddedWithCorrectLength() {
         val result = upgrade(syntheticPdf())
         val icc = PdfAWriter.SRGB_ICC_PROFILE
-        assertEquals(588, icc.size)
+        // ICC v2.1 profile hand-built for the PDF/A-1 version<3.0 rule (6.2.2)
+        assertEquals(1016, icc.size)
         assertTrue(result.contains("/N 3 /Alternate /DeviceRGB /Length ${icc.size}"))
         assertTrue(result.contains(String(icc, Charsets.ISO_8859_1)))
     }
@@ -135,6 +137,32 @@ class PdfAWriterTest {
         val result = upgrade(syntheticPdf(), title = "My (Doc) <draft> \\ final")
         assertTrue(result.contains("/Title (My \\(Doc\\) draft \\\\ final)"))
         assertTrue(result.contains("<rdf:li xml:lang='x-default'>My (Doc) draft \\ final</rdf:li>"))
+    }
+
+    /**
+     * Upgrades the realistic fixture (app/src/test/resources/pdfa-base.pdf: a
+     * Skia-shaped PDF 1.4 file with a JPEG image and an embedded subset font)
+     * and writes it to `build/pdfa-sample.pdf` relative to the module dir, so
+     * the CI job in .github/workflows/pdfa-validation.yml can run veraPDF on
+     * exactly the bytes PdfAWriter produces in the app.
+     */
+    @Test
+    fun upgradedFixtureIsWrittenForVeraPdf() {
+        val fixture = javaClass.getResourceAsStream("/pdfa-base.pdf")
+        assertTrue("pdfa-base.pdf test resource missing", fixture != null)
+        val baseBytes = fixture!!.readBytes()
+
+        val upgraded = PdfAWriter.upgrade(
+            baseBytes, "zScan PDF/A sample", 1798800000000L, PdfAWriter.SRGB_ICC_PROFILE
+        )
+        val text = String(upgraded, Charsets.ISO_8859_1)
+        assertTrue(text.contains("/GTS_PDFA1"))
+        assertTrue(text.contains("pdfaid:conformance>B<"))
+
+        val outFile = File("build/pdfa-sample.pdf")
+        outFile.parentFile.mkdirs()
+        outFile.writeBytes(upgraded)
+        assertTrue(outFile.length() > baseBytes.size)
     }
 
     @Test
