@@ -6,9 +6,9 @@ Read this first. It tells you what this project is, what state it is in, and how
 
 **zScan** — an Android document scanner (Kotlin + Jetpack Compose) for a **Xiaomi Redmi Note 13
 Pro 5G running Chinese HyperOS 3**, which may not have Google Play Services. It scans pages with
-CameraX, auto-detects/straightens the page with OpenCV, and exports multi-page PDFs on device.
-OCR is planned for a later version. There are **no Google Play Services dependencies** and there
-must not be any.
+CameraX, auto-detects/straightens the page with OpenCV, and exports multi-page PDFs on device
+(searchable via offline OCR, or as PDF/A-1b archival files). There are **no Google Play
+Services dependencies** and there must not be any.
 
 - App name: `zScan` · applicationId / namespace: `com.zahid.scan`
 - minSdk 26 · targetSdk 34 · compileSdk 34 · JDK 17
@@ -16,9 +16,9 @@ must not be any.
 
 ## Current state
 
-- v1 is **implemented and compiled successfully** (`BUILD SUCCESSFUL`, see
-  `docs/BUILD-VERIFICATION.md`). APKs are produced by GitHub Actions — there is
-  no prebuilt APK in the repo.
+- **v0.4.0 is released** (see `BUILD_VERSION.txt`); the full roadmap below is
+  implemented. APKs are produced by GitHub Actions — there is no prebuilt APK
+  in the repo. Historical build notes: `docs/BUILD-VERIFICATION.md`.
 - `.github/workflows/android.yml` follows the owner's other projects (HotPic
   Browser / zTube): version from `BUILD_VERSION.txt`, debug + signed-release
   build, `aapt`/`apksigner` verification, `SHA256SUMS.txt`, versioned source
@@ -135,11 +135,15 @@ docs/                  handoff + build verification + research report
 
 ## Roadmap (in priority order)
 
-1. OCR with Tesseract4Android (`cz.adaptech.tesseract4android`) — fully offline, no GMS — and a
-   searchable PDF text layer.
-2. Manual crop: draggable corner handles after capture, re-warp on confirm.
-3. Page reorder (drag) and per-page filter switching after capture.
-4. PDF/A export, multi-document sessions, filename templates.
+All roadmap items are implemented (as of v0.4.0):
+
+1. ~~OCR with Tesseract4Android (`cz.adaptech.tesseract4android`) — fully offline, no GMS — and a
+   searchable PDF text layer.~~ ✅ English + Bengali (v0.2.0 / v0.3.0)
+2. ~~Manual crop: draggable corner handles after capture, re-warp on confirm.~~ ✅ (v0.2.0)
+3. ~~Page reorder (drag) and per-page filter switching after capture.~~ ✅ (v0.2.0)
+4. ~~PDF/A export, multi-document sessions, filename templates.~~ ✅ (v0.3.0–v0.4.0;
+   PDF/A-1b output is validated in CI by `.github/workflows/pdfa-validation.yml`,
+   which runs veraPDF on a PdfAWriterTest-generated sample)
 
 ## License
 

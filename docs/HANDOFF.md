@@ -73,8 +73,11 @@ incremental update to the PdfDocument bytes with XMP metadata
 (`pdfaid:part=1`, conformance B), a synced Info dictionary, and a sRGB
 OutputIntent (embedded ICC profile). The upgrade is structural — it cannot
 fix non-embedded resources — but PdfDocument's output (JPEG images, subset
-embedded OCR font) already satisfies the content rules; run veraPDF on a
-sample export to confirm full conformance before claiming it formally.
+embedded OCR font) already satisfies the content rules. Formal validation is
+automated in CI: `.github/workflows/pdfa-validation.yml` runs veraPDF 1.30.4
+(flavour 1b) on a sample upgraded by the app's own `PdfAWriter` from the
+fixture in `app/src/test/resources/pdfa-base.pdf` (regenerate with
+`tools/make-pdfa-fixture.py`).
 
 That completes the roadmap: nothing from it remains unimplemented.
 
