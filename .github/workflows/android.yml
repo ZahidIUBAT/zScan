@@ -279,7 +279,7 @@ jobs:
 
       - name: Upload unit test report when it fails
         if: failure()
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unit-test-report
           path: app/build/reports/tests/
@@ -287,7 +287,7 @@ jobs:
 
       - name: Upload Gradle log on failure
         if: failure()
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: gradle-log
           path: ${{ runner.temp }}/gradle.log
@@ -295,7 +295,7 @@ jobs:
           retention-days: 7
 
       - name: Upload APKs
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: zscan-apks-${{ steps.version.outputs.version_name }}
           path: |
@@ -305,7 +305,7 @@ jobs:
           retention-days: 30
 
       - name: Upload source archive
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: zscan-source-${{ steps.version.outputs.version_name }}
           path: dist/zScan-v*-Source.zip
