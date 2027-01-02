@@ -34,14 +34,15 @@ class QuadGeometryTest {
         var q = QuadNorm(Pt(0.12f, 0.08f), Pt(0.85f, 0.2f), Pt(0.78f, 0.88f), Pt(0.18f, 0.72f))
         val original = q
         repeat(4) { q = q.rotatedQuarterCw() }
-        assertEquals(original, q)
+        // (x,y) -> (1-y,x) repeated is the identity up to float rounding.
+        assertQuadEquals(original, q)
     }
 
     @Test
     fun `one quarter-turn maps corners to the rotated frame`() {
         val rotated = square.rotatedQuarterCw()
         // Rotating the 0.1..0.9 square CW keeps the same square (symmetric case):
-        assertEquals(square, rotated)
+        assertQuadEquals(square, rotated)
         // And a full-frame quad stays full-frame.
         assertEquals(QuadNorm.full(), QuadNorm.full().rotatedQuarterCw())
     }
@@ -69,5 +70,12 @@ class QuadGeometryTest {
         val values = square.toFloatArray()
         assertEquals(square, QuadNorm.fromFloatArray(values))
         assertEquals(null, QuadNorm.fromFloatArray(floatArrayOf(1f, 2f)))
+    }
+
+    private fun assertQuadEquals(expected: QuadNorm, actual: QuadNorm) {
+        assertTrue(
+            "avg corner distance ${expected.avgCornerDistance(actual)} exceeds tolerance",
+            expected.avgCornerDistance(actual) < 0.001f
+        )
     }
 }
