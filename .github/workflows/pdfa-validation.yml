@@ -135,6 +135,15 @@ jobs:
             > verapdf-report.txt 2>&1
           code=$?
           cat verapdf-report.txt
+          {
+            echo '## veraPDF report (flavour 1b)'
+            echo '```'
+            head -c 60000 verapdf-report.txt
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "FAIL|ERROR|Exception" verapdf-report.txt | head -30 | \
+            while IFS= read -r line; do echo "::error::$line"; done || true
           failed=0
           if [[ $code -ne 0 ]]; then
             echo "::error::veraPDF exited with code $code"
