@@ -130,10 +130,48 @@ object ImageEnhancer {
         } else {
             rotated
         }
-        val result = enhance(warped, edits)
+        var result = enhance(warped, edits)
+        if (edits.strokes.isNotEmpty()) {
+            val drawn = drawStrokes(result, edits.strokes)
+            if (drawn !== result) result.recycle()
+            result = drawn
+        }
         if (warped !== rotated) warped.recycle()
         if (rotated !== source) rotated.recycle()
         return result
+    }
+
+    /**
+     * Burns ink [strokes] (normalized to the rendered page) into a copy of
+     * [source]. Signature = a black stroke; annotations = coloured ones.
+     */
+    private fun drawStrokes(source: Bitmap, strokes: List<InkStroke>): Bitmap {
+        val out = if (source.isMutable) source else source.copy(Bitmap.Config.ARGB_8888, true) ?: return source
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            cap = Paint.Cap.ROUND
+            join = Paint.Join.ROUND
+        }
+        val minDim = min(out.width, out.height).coerceAtLeast(1).toFloat()
+        for (stroke in strokes) {
+            if (stroke.points.isEmpty()) continue
+            paint.color = stroke.colorArgb
+            paint.strokeWidth = (stroke.widthFrac * minDim).coerceAtLeast(1f)
+            val path = android.graphics.Path()
+            stroke.points.forEachIndexed { i, pt ->
+                val x = pt.x * out.width
+                val y = pt.y * out.height
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            if (stroke.points.size == 1) {
+                val p = stroke.points[0]
+                canvas.drawCircle(p.x * out.width, p.y * out.height, paint.strokeWidth / 2f, paint)
+            } else {
+                canvas.drawPath(path, paint)
+            }
+        }
+        return out
     }
 
     /** Legacy one-shot path: detect + warp + enhance with defaults. */

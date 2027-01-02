@@ -14,10 +14,21 @@ import java.io.File
 import java.util.UUID
 
 /**
+ * One freehand ink stroke (annotation or signature), in normalized coordinates
+ * of the *rendered* page image. [widthFrac] is relative to the page's smaller
+ * dimension, so strokes keep their weight at any render resolution.
+ */
+data class InkStroke(
+    val points: List<Pt>,
+    val colorArgb: Int,
+    val widthFrac: Float = 0.005f
+)
+
+/**
  * Non-destructive page edits, Genius-Scan style: the raw capture is kept, and
- * everything the user sees (crop quad, rotation, filter, tone) is re-rendered
- * from it on change. [brightness] is in [-60, 60], [contrast] a scale factor
- * around 1.0, [details] an unsharp-mask amount in [0, 100].
+ * everything the user sees (crop quad, rotation, filter, tone, ink) is
+ * re-rendered from it on change. [brightness] is in [-60, 60], [contrast] a
+ * scale factor around 1.0, [details] an unsharp-mask amount in [0, 100].
  */
 data class PageEdits(
     var quad: QuadNorm? = null,
@@ -25,7 +36,8 @@ data class PageEdits(
     var filter: EnhanceMode = EnhanceMode.ENHANCED,
     var brightness: Int = 0,
     var contrast: Float = 1f,
-    var details: Int = 35
+    var details: Int = 35,
+    var strokes: List<InkStroke> = emptyList()
 )
 
 /** One scanned page: a raw source plus its current edits and rendered output. */
@@ -38,19 +50,22 @@ data class ScanPage(
 )
 
 /**
- * Holds the pages of the document being built and persists them (files +
- * an index.json of edits) in `filesDir/pages`, so a session survives process
- * death and config changes. Rendering is serialized through a mutex: page
- * images are big and OpenCV already uses every core.
+ * Holds the pages of one document and persists them (files + an index.json of
+ * edits) in `filesDir/docs/<docId>/pages`, so a session survives process death
+ * and config changes. Rendering is serialized through a mutex: page images are
+ * big and OpenCV already uses every core.
  */
-class ScanSession(private val context: Context) {
+class ScanSession(private val context: Context, val docId: String) {
+
+    /** Legacy single-document constructor (filesDir/pages era). */
+    constructor(context: Context) : this(context, DEFAULT_DOC_ID)
 
     val pages = mutableStateListOf<ScanPage>()
 
     private val renderMutex = Mutex()
 
     private val dir: File
-        get() = File(context.filesDir, "pages").apply { if (!exists()) mkdirs() }
+        get() = File(context.filesDir, "docs/$docId/pages").apply { if (!exists()) mkdirs() }
 
     private val indexFile: File
         get() = File(dir, "index.json")
@@ -182,6 +197,12 @@ class ScanSession(private val context: Context) {
         persist()
     }
 
+    /** Deletes every file of this document (used when the document is deleted). */
+    fun deleteAllFiles() {
+        clear()
+        runCatching { File(context.filesDir, "docs/$docId").deleteRecursively() }
+    }
+
     // ------------------------------------------------------------------ index
 
     private fun persist() = runCatching {
@@ -198,6 +219,15 @@ class ScanSession(private val context: Context) {
             obj.put("details", page.edits.details)
             val quad = page.edits.quad
             if (quad != null) obj.put("quad", JSONArray(quad.toFloatArray().map { it.toDouble() }))
+            val strokesArr = JSONArray()
+            for (stroke in page.edits.strokes) {
+                val sObj = JSONObject()
+                sObj.put("c", stroke.colorArgb)
+                sObj.put("w", stroke.widthFrac.toDouble())
+                sObj.put("p", JSONArray(stroke.points.flatMap { listOf(it.x.toDouble(), it.y.toDouble()) }))
+                strokesArr.put(sObj)
+            }
+            obj.put("strokes", strokesArr)
             arr.put(obj)
         }
         val tmp = File(dir, "index.json.tmp")
@@ -230,13 +260,37 @@ class ScanSession(private val context: Context) {
             val filter = runCatching {
                 EnhanceMode.valueOf(obj.optString("filter", EnhanceMode.ENHANCED.name))
             }.getOrDefault(EnhanceMode.ENHANCED)
+            val strokes = mutableListOf<InkStroke>()
+            val strokesArr = obj.optJSONArray("strokes")
+            if (strokesArr != null) {
+                for (s in 0 until strokesArr.length()) {
+                    val sObj = strokesArr.optJSONObject(s) ?: continue
+                    val ptsArr = sObj.optJSONArray("p") ?: continue
+                    val pts = mutableListOf<Pt>()
+                    var pi = 0
+                    while (pi + 1 < ptsArr.length()) {
+                        pts.add(Pt(ptsArr.optDouble(pi).toFloat(), ptsArr.optDouble(pi + 1).toFloat()))
+                        pi += 2
+                    }
+                    if (pts.isNotEmpty()) {
+                        strokes.add(
+                            InkStroke(
+                                points = pts,
+                                colorArgb = sObj.optInt("c", 0xFF111111.toInt()),
+                                widthFrac = sObj.optDouble("w", 0.005).toFloat()
+                            )
+                        )
+                    }
+                }
+            }
             val edits = PageEdits(
                 quad = quad,
                 quarterTurns = obj.optInt("turns", 0),
                 filter = filter,
                 brightness = obj.optInt("brightness", 0),
                 contrast = obj.optDouble("contrast", 1.0).toFloat(),
-                details = obj.optInt("details", 35)
+                details = obj.optInt("details", 35),
+                strokes = strokes
             )
             pages.add(
                 ScanPage(
@@ -251,6 +305,8 @@ class ScanSession(private val context: Context) {
     }
 
     companion object {
+        const val DEFAULT_DOC_ID = "default"
+
         /** Longest side of a rendered page in pixels — above this, extra
          *  resolution costs memory/time without visible print gain on A4. */
         const val RENDER_MAX_DIM = 3000
