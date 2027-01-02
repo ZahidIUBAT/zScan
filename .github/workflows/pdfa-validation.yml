@@ -94,8 +94,14 @@ jobs:
       - name: Generate the PDF/A sample with PdfAWriterTest
         shell: bash
         run: |
-          set -euo pipefail
-          ./gradlew :app:testDebugUnitTest --tests "com.zahid.scan.PdfAWriterTest"
+          set -uo pipefail
+          ./gradlew :app:testDebugUnitTest --tests "com.zahid.scan.PdfAWriterTest" 2>&1 | tee generate.log
+          code=${PIPESTATUS[0]}
+          ls -la app/build/ 2>/dev/null | head -20 || true
+          if [[ $code -ne 0 ]]; then
+            echo "::error::PdfAWriterTest Gradle run failed (exit $code)"
+            exit $code
+          fi
           test -s app/build/pdfa-sample.pdf
           ls -lh app/build/pdfa-sample.pdf
 
@@ -161,7 +167,7 @@ jobs:
           exit $failed
 
       - name: Comment veraPDF report on the PR
-        if: always() && github.event_name == 'pull_request' && hashFiles('verapdf-report.txt') != ''
+        if: always() && github.event_name == 'pull_request' && (hashFiles('verapdf-report.txt') != '' || hashFiles('generate.log') != '')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -169,12 +175,21 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo "### veraPDF PDF/A-1b validation report"
+            echo "### veraPDF PDF/A-1b validation diagnostics"
             echo
-            echo '```text'
-            head -c 60000 verapdf-report.txt
-            echo
-            echo '```'
+            if [[ -s verapdf-report.txt ]]; then
+              echo '```text'
+              head -c 60000 verapdf-report.txt
+              echo
+              echo '```'
+            fi
+            if [[ -s generate.log ]]; then
+              echo "#### generate.log (tail)"
+              echo '```text'
+              tail -c 40000 generate.log
+              echo
+              echo '```'
+            fi
           } > pr-comment.md
           gh pr comment "$PR_NUMBER" -R "$GITHUB_REPOSITORY" --body-file pr-comment.md
 
